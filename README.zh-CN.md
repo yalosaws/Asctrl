@@ -40,16 +40,10 @@
 
 ## 工作原理
 
-```text
- Agent（任意 MCP 客户端、托管 agent 或你自己的宿主程序）
-   │  MCP stdio · JSON Lines · Streamable HTTP
-   ▼
- 控制端（Node.js，src/console）  ── 可选 ──►  中继（src/relay，部署在你的服务器）
-   │  本机回环，按用户生成的令牌                       │  WSS + 六位配对码
-   ▼                                                 ▼
- 驱动（asctrl-agent.exe，Rust/Tauri），运行在被控 Windows 电脑上
-   UI Automation · 截图与 OCR · 浏览器页面（CDP / 扩展）· 键盘与鼠标
-```
+<p align="center">
+  <img src="docs/images/architecture.zh-CN.svg" alt="Asctrl 架构：agent 通过 JSON Lines、MCP stdio 或 Streamable HTTP 连接控制端；控制端直接控制本机，或经可选的自托管中继控制远程电脑。" width="900">
+</p>
+<p align="center"><sub><b>图 1.</b> 任何 agent 都通过控制端工作；控制端直接操作本机，或经你自己部署的中继操作远程电脑。</sub></p>
 
 | 组件 | 位置 | 作用 |
 | --- | --- | --- |

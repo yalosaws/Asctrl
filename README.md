@@ -40,16 +40,10 @@ A local driver reads Windows UI Automation controls, browser content and screens
 
 ## How it works
 
-```text
- Agent (any MCP client, hosted agent, or your own host program)
-   │  MCP stdio · JSON lines · Streamable HTTP
-   ▼
- Controller (Node.js, src/console)  ── optional ──►  Relay (src/relay, on your server)
-   │  loopback, per-user token                          │  WSS + 6-digit pairing code
-   ▼                                                    ▼
- Driver (asctrl-agent.exe, Rust/Tauri) on the Windows PC being controlled
-   UI Automation · screenshots and OCR · browser pages (CDP / extension) · keyboard and mouse
-```
+<p align="center">
+  <img src="docs/images/architecture.svg" alt="Asctrl architecture: agents connect to the controller over JSON Lines, MCP stdio or Streamable HTTP; the controller drives the driver on this PC, or a remote PC through an optional self-hosted relay." width="900">
+</p>
+<p align="center"><sub><b>Figure 1.</b> Any agent talks to the controller; the controller drives the local PC directly, or a remote PC through a relay you host.</sub></p>
 
 | Part | Where | What it does |
 | --- | --- | --- |

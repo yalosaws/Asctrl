@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-labelledby="title desc">
+  <title id="title">Asctrl architecture</title>
+  <desc id="desc">Agents connect to the Asctrl controller over JSON Lines, MCP stdio or Streamable HTTP. The controller drives the driver on the local Windows PC over loopback, or a remote PC through an optional self-hosted relay using WSS and a six-digit pairing code.</desc>
+  <defs>
+    <linearGradient id="aurora" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#5b8cff"/>
+      <stop offset="0.35" stop-color="#b36bff"/>
+      <stop offset="0.7" stop-color="#ff7ab6"/>
+      <stop offset="1" stop-color="#ffb86b"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2f3747"/>
+    </marker>
+    <marker id="arrow-v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7c4dcc"/>
+    </marker>
+    <style>
+      text { font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; fill: #1f2430; }
+      .mono { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace; }
+      .h { font-size: 17px; font-weight: 650; }
+      .s { font-size: 13px; fill: #5b6275; }
+      .chip { font-size: 12.5px; fill: #2f3747; }
+      .lab { font-size: 12.5px; fill: #2f3747; }
+      .labv { font-size: 12.5px; fill: #6a3fbf; }
+      .tier { font-size: 11.5px; font-weight: 700; letter-spacing: 2.4px; fill: #8a91a5; }
+      .cap { font-size: 12.5px; fill: #5b6275; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="719" rx="14" fill="#ffffff" stroke="#e3e6ee"/>
+
+  <!-- tier labels -->
+  <text class="tier" transform="translate(52 84) rotate(-90)" text-anchor="middle">AGENT</text>
+  <text class="tier" transform="translate(52 248) rotate(-90)" text-anchor="middle">CONTROL</text>
+  <text class="tier" transform="translate(52 512) rotate(-90)" text-anchor="middle">COMPUTER</text>
+
+  <!-- agents -->
+  <g>
+    <rect x="105" y="40" width="300" height="88" rx="10" fill="#f3f5fa" stroke="#c9cfdc"/>
+    <text class="h" x="255" y="78" text-anchor="middle">Your own program</text>
+    <text class="s" x="255" y="102" text-anchor="middle">any language with a subprocess</text>
+
+    <rect x="450" y="40" width="300" height="88" rx="10" fill="#f3f5fa" stroke="#c9cfdc"/>
+    <text class="h" x="600" y="78" text-anchor="middle">MCP clients</text>
+    <text class="s" x="600" y="102" text-anchor="middle">Claude Code and other MCP hosts</text>
+
+    <rect x="795" y="40" width="300" height="88" rx="10" fill="#f3f5fa" stroke="#c9cfdc"/>
+    <text class="h" x="945" y="78" text-anchor="middle">Hosted agents</text>
+    <text class="s" x="945" y="102" text-anchor="middle">cloud agents, access key or OAuth</text>
+  </g>
+
+  <!-- agent -> controller -->
+  <path d="M255,128 L255,194" fill="none" stroke="#2f3747" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text class="lab mono" x="265" y="166">JSON Lines</text>
+  <path d="M600,128 L470,194" fill="none" stroke="#2f3747" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text class="lab mono" x="528" y="156" text-anchor="end">MCP stdio</text>
+  <path d="M945,128 L615,194" fill="none" stroke="#2f3747" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text class="lab mono" x="812" y="166">Streamable HTTP</text>
+
+  <!-- controller -->
+  <rect x="105" y="196" width="540" height="104" rx="12" fill="#eef3ff" stroke="#4c6ef5" stroke-width="1.6"/>
+  <text class="h" x="129" y="228">Controller</text>
+  <text class="s mono" x="230" y="228">Node.js · src/console</text>
+  <text class="s" x="129" y="254">five tools</text>
+  <g class="mono">
+    <rect x="200" y="238" width="78" height="26" rx="6" fill="#ffffff" stroke="#b8c6f5"/><text class="chip mono" x="239" y="256" text-anchor="middle">connect</text>
+    <rect x="286" y="238" width="66" height="26" rx="6" fill="#ffffff" stroke="#b8c6f5"/><text class="chip mono" x="319" y="256" text-anchor="middle">query</text>
+    <rect x="360" y="238" width="48" height="26" rx="6" fill="#ffffff" stroke="#b8c6f5"/><text class="chip mono" x="384" y="256" text-anchor="middle">act</text>
+    <rect x="416" y="238" width="58" height="26" rx="6" fill="#ffffff" stroke="#b8c6f5"/><text class="chip mono" x="445" y="256" text-anchor="middle">exec</text>
+    <rect x="482" y="238" width="74" height="26" rx="6" fill="#ffffff" stroke="#b8c6f5"/><text class="chip mono" x="519" y="256" text-anchor="middle">resume</text>
+  </g>
+  <text class="s" x="129" y="286">plans and programs are sent whole and run on the driver</text>
+
+  <!-- relay -->
+  <rect x="795" y="196" width="300" height="104" rx="12" fill="#f7f1ff" stroke="#7c4dcc" stroke-width="1.6" stroke-dasharray="6 5"/>
+  <text class="h" x="945" y="234" text-anchor="middle">Relay</text>
+  <text class="s mono" x="945" y="258" text-anchor="middle">src/relay · on your server</text>
+  <text class="s" x="945" y="282" text-anchor="middle">pairs a controller with a remote PC</text>
+
+  <!-- controller -> relay -->
+  <path d="M645,248 L789,248" fill="none" stroke="#7c4dcc" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#arrow-v)"/>
+  <text class="labv" x="717" y="238" text-anchor="middle">optional</text>
+  <text class="labv mono" x="717" y="268" text-anchor="middle">WSS</text>
+
+  <!-- machines -->
+  <g>
+    <rect x="105" y="372" width="470" height="296" rx="14" fill="#fafbfd" stroke="#c9cfdc"/>
+    <rect x="125" y="388" width="22" height="15" rx="2.5" fill="none" stroke="#5b6275" stroke-width="1.5"/>
+    <path d="M131,407 L141,407" stroke="#5b6275" stroke-width="1.5"/>
+    <text class="h" x="157" y="402" style="font-size:15px">Windows PC</text>
+    <text class="s" x="252" y="402">this computer</text>
+
+    <rect x="125" y="420" width="430" height="70" rx="10" fill="#ffffff" stroke="#c9cfdc"/>
+    <rect x="125" y="420" width="430" height="5" rx="2.5" fill="url(#aurora)"/>
+    <text class="h" x="145" y="452">Driver</text>
+    <text class="s mono" x="207" y="452">asctrl-agent.exe · Rust / Tauri</text>
+    <text class="s" x="145" y="476">reads and operates the desktop, shows the session orb</text>
+
+    <g>
+      <rect x="125" y="506" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="194" y="528" text-anchor="middle">UI Automation</text>
+      <rect x="271" y="506" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="340" y="528" text-anchor="middle">Screenshots · OCR</text>
+      <rect x="417" y="506" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="486" y="528" text-anchor="middle">Browser · CDP</text>
+      <rect x="125" y="548" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="194" y="570" text-anchor="middle">Keyboard · mouse</text>
+      <rect x="271" y="548" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="340" y="570" text-anchor="middle">Plans · programs</text>
+      <rect x="417" y="548" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="486" y="570" text-anchor="middle">Skills</text>
+    </g>
+    <text class="s" x="125" y="618">The person at the PC sees every session and can end it;</text>
+    <text class="s" x="125" y="640">operations are written to an audit log.</text>
+  </g>
+
+  <g>
+    <rect x="625" y="372" width="470" height="296" rx="14" fill="#fafbfd" stroke="#c9cfdc"/>
+    <rect x="645" y="388" width="22" height="15" rx="2.5" fill="none" stroke="#5b6275" stroke-width="1.5"/>
+    <path d="M651,407 L661,407" stroke="#5b6275" stroke-width="1.5"/>
+    <text class="h" x="677" y="402" style="font-size:15px">Windows PC</text>
+    <text class="s" x="772" y="402">anywhere, remote</text>
+
+    <rect x="645" y="420" width="430" height="70" rx="10" fill="#ffffff" stroke="#c9cfdc"/>
+    <rect x="645" y="420" width="430" height="5" rx="2.5" fill="url(#aurora)"/>
+    <text class="h" x="665" y="452">Driver</text>
+    <text class="s mono" x="727" y="452">same driver, started with --relay</text>
+    <text class="s" x="665" y="476">its orb shows the six-digit pairing code</text>
+
+    <g>
+      <rect x="645" y="506" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="714" y="528" text-anchor="middle">UI Automation</text>
+      <rect x="791" y="506" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="860" y="528" text-anchor="middle">Screenshots · OCR</text>
+      <rect x="937" y="506" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="1006" y="528" text-anchor="middle">Browser · CDP</text>
+      <rect x="645" y="548" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="714" y="570" text-anchor="middle">Keyboard · mouse</text>
+      <rect x="791" y="548" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="860" y="570" text-anchor="middle">Plans · programs</text>
+      <rect x="937" y="548" width="138" height="34" rx="8" fill="#f1f3f8" stroke="#dde1ea"/><text class="chip" x="1006" y="570" text-anchor="middle">Skills</text>
+    </g>
+    <text class="s" x="645" y="618">Ending a session rotates the code;</text>
+    <text class="s" x="645" y="640">plain WebSocket is accepted only on loopback.</text>
+  </g>
+
+  <!-- controller -> local driver -->
+  <path d="M470,300 L470,414" fill="none" stroke="#2f3747" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text class="lab" x="482" y="350">loopback</text>
+  <text class="lab" x="482" y="368">per-user token</text>
+
+  <!-- relay -> remote driver -->
+  <path d="M945,300 L945,414" fill="none" stroke="#7c4dcc" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#arrow-v)"/>
+  <text class="labv" x="957" y="350">WSS (TLS)</text>
+  <text class="labv" x="957" y="368">6-digit pairing code</text>
+
+  <!-- legend -->
+  <g transform="translate(105 694)">
+    <line x1="0" y1="0" x2="34" y2="0" stroke="#2f3747" stroke-width="1.5"/>
+    <text class="cap" x="44" y="4">default: local control</text>
+    <line x1="220" y1="0" x2="254" y2="0" stroke="#7c4dcc" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <text class="cap" x="264" y="4">optional: remote control through your own relay</text>
+  </g>
+</svg>

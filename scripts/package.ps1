@@ -30,11 +30,12 @@ try {
     foreach ($doc in @('benchmarks.md')) {
         Copy-Item -LiteralPath (Join-Path $root ('docs/' + $doc)) -Destination $docs.FullName
     }
+    Copy-Item -LiteralPath (Join-Path $root 'docs/images') -Destination $docs.FullName -Recurse
     $iconTarget = New-Item -ItemType Directory -Path (Join-Path $stage 'agent-app/src-tauri') -Force
     Copy-Item -LiteralPath (Join-Path $root 'agent-app/src-tauri/icons') -Destination $iconTarget.FullName -Recurse
     $artifacts = New-Item -ItemType Directory -Path (Join-Path $stage 'artifacts')
     $sourceFiles = $files + @(
-        '.gitignore','.mcp.json','tsconfig.json','docs/benchmarks.md',
+        '.gitignore','.mcp.json','tsconfig.json','docs/benchmarks.md','docs/images',
         'scripts/package.ps1','scripts/driver-notices.mjs','scripts/notices',
         'agent-app/.gitignore','agent-app/package.json','agent-app/package-lock.json','agent-app/tsconfig.json',
         'agent-app/index.html','agent-app/vite.config.ts','agent-app/scripts','agent-app/src',
