@@ -51,10 +51,10 @@ test("JSON lines exposes the MCP schemas and keeps one local connection until EO
       const chunks: Buffer[] = [];
       bridge.stdout.on("data", (b: Buffer) => chunks.push(b));
       const ended = once(bridge, "close");
-      bridge.stdin.end(["{", '{"op":"list"}', '{"op":"call","name":"connect"}',
+      bridge.stdin.end(["\uFEFF{\"op\":\"list\"}", "{", '{"op":"call","name":"connect"}',
         '{"op":"call","name":"query","arguments":{"what":"observe"}}'].join("\n"));
       assert.equal((await ended)[0], 0);
-      const [bad, list, connected, screen] = Buffer.concat(chunks).toString().trim().split("\n").map((line) => JSON.parse(line));
+      const [list, bad, connected, screen] = Buffer.concat(chunks).toString().trim().split("\n").map((line) => JSON.parse(line));
       assert.equal(bad.ok, false);
       assert.deepEqual(list.tools.map((t: { name: string }) => t.name).sort(), ["act", "connect", "exec", "query", "resume"]);
       assert.equal(connected.ok, true);

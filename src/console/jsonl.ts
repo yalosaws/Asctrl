@@ -18,7 +18,9 @@ await server.connect(serverTransport);
 await client.connect(clientTransport);
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 try {
-  for await (const line of input) {
+  for await (const raw of input) {
+    // Windows PowerShell 5.1 starts what it pipes to a program with a UTF-8 byte order mark
+    const line = raw.replace(/^\uFEFF/, "");
     if (!line.trim()) continue;
     let response;
     try {
