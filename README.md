@@ -178,7 +178,7 @@ By default a plan moves on as soon as the screen reacts. Add an explicit postcon
 
 ## Remote access (self-hosted)
 
-Remote control is off until you configure a relay on both ends. Use a server and DNS name you control. Extract `asctrl-0.2.0-server.tar.gz`, run `npm ci --omit=dev` with Node.js 20.12 or newer, and start the services from that folder. The commands below run the built JavaScript in `dist/`; on Node.js 22.18 or newer the same files under `src/` with a `.ts` extension work too. The examples use POSIX shell syntax and separate terminals or service units for the long-running processes.
+Remote control is off until you configure a relay on both ends. Use a server and DNS name you control. Extract `asctrl-0.2.0-server.tar.gz`, run `npm ci --omit=dev` with Node.js 20.12 or newer, and start the services from that folder. The commands below run the built JavaScript in `dist/`; on Node.js 22.18 or newer the same files under `src/` with a `.ts` extension work too. Without the archive, the same programs come from npm as `@yalosaws/asctrl`: `npx -p @yalosaws/asctrl asctrl-relay` runs the relay, `asctrl-http` the HTTP connector (`asctrl-http keys add my-agent` for keys) and `asctrl-mcp` the MCP stdio controller. The examples use POSIX shell syntax and separate terminals or service units for the long-running processes.
 
 1. **Start the relay.** Choose a random shared secret and supply it through your service environment; the relay refuses to start without `RELAY_TOKEN` (set `RELAY_ALLOW_NO_TOKEN=1` only on a closed test network). `PORT` defaults to `8787` and `RELAY_HOST` to `127.0.0.1`.
 

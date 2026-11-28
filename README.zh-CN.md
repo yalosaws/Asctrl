@@ -180,7 +180,7 @@ with subprocess.Popen(
 
 ## 远程控制（自托管）
 
-在两端都配置中继之前，远程控制是关闭的。请使用你自己掌控的服务器和域名。解压 `asctrl-0.2.0-server.tar.gz`，用 Node.js 20.12 或更高版本运行 `npm ci --omit=dev`，然后在该目录启动服务。下面的命令运行 `dist/` 里编译好的 JavaScript；在 Node.js 22.18 或更高版本上，也可以直接运行 `src/` 下对应的 `.ts` 文件。以下示例使用 POSIX shell 语法，长期运行的进程请分别放在独立的终端或服务单元中。
+在两端都配置中继之前，远程控制是关闭的。请使用你自己掌控的服务器和域名。解压 `asctrl-0.2.0-server.tar.gz`，用 Node.js 20.12 或更高版本运行 `npm ci --omit=dev`，然后在该目录启动服务。下面的命令运行 `dist/` 里编译好的 JavaScript；在 Node.js 22.18 或更高版本上，也可以直接运行 `src/` 下对应的 `.ts` 文件。不用压缩包的话，同样的程序也可以从 npm 获取，包名是 `@yalosaws/asctrl`：`npx -p @yalosaws/asctrl asctrl-relay` 运行中继，`asctrl-http` 运行 HTTP 连接器（密钥用 `asctrl-http keys add my-agent` 添加），`asctrl-mcp` 运行 MCP stdio 控制端。以下示例使用 POSIX shell 语法，长期运行的进程请分别放在独立的终端或服务单元中。
 
 1. **启动中继。** 生成一个随机共享密钥，通过服务环境变量提供；没有 `RELAY_TOKEN` 时中继拒绝启动（只有在封闭的测试网络里才设置 `RELAY_ALLOW_NO_TOKEN=1`）。`PORT` 默认为 `8787`，`RELAY_HOST` 默认为 `127.0.0.1`。
 
