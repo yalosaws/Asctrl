@@ -2,7 +2,7 @@
 
 Asctrl lets an AI agent see and operate a Windows PC. It has three parts: a **driver** (`asctrl-agent.exe`, the app on the PC being controlled), a **controller** (Node.js; serves MCP stdio, JSON Lines or Streamable HTTP to the agent) and an optional **relay** for remote PCs. [README.md](README.md) has the full reference; this file is the short path from a fresh checkout to a working setup.
 
-Follow it top to bottom. Each step ends with a check: stop and report if the check fails rather than guessing around it.
+Follow it top to bottom, doing **one** of 2a and 2b, never both. Each step ends with a check: stop and report if the check fails rather than guessing around it.
 
 ## 0. Ask first
 
@@ -13,14 +13,15 @@ Follow it top to bottom. Each step ends with a check: stop and report if the che
 
 ```powershell
 [Environment]::OSVersion.Version          # Windows 10 or 11, x64 (tested on Windows 11)
-node -v                                   # v24.5.0 or newer
 ```
 
-Building the driver from source also needs Rust (`cargo -V`), the Visual Studio C++ build tools and WebView2 (built into Windows 11; on Windows 10 install the Evergreen runtime). The driver needs WebView2 either way. With a release package you need none of these: it brings its own Node.js runtime.
+The driver needs WebView2 (built into Windows 11; on Windows 10 install the Evergreen runtime). That is all a release package needs: it brings its own Node.js and an already built driver. Only building from source (2b) also needs Node.js 24.5 or newer (`node -v`), Rust (`cargo -V`) and the Visual Studio C++ build tools.
+
+## 2. Get Asctrl: 2a or 2b, not both
+
+Take 2a whenever [Releases](https://github.com/yalosaws/Asctrl/releases) has `asctrl-<version>-windows-x64.zip`. Take 2b only when there is no release, or when the user wants to change or rebuild the driver. A release needs no compiling: do not build anything after 2a.
 
 ## 2a. Install from a release (preferred)
-
-Use this when [Releases](https://github.com/yalosaws/Asctrl/releases) has `asctrl-<version>-windows-x64.zip`.
 
 ```powershell
 $dir = "$env:LOCALAPPDATA\Programs\Asctrl"          # or a folder the user names
@@ -29,9 +30,11 @@ Get-FileHash -Algorithm SHA256 .\asctrl-<version>-windows-x64.zip   # must match
 Expand-Archive .\asctrl-<version>-windows-x64.zip -DestinationPath $dir
 ```
 
-Check: `$dir\runtime\node.exe`, `$dir\src\console\mcp-server.ts` and `$dir\driver\asctrl-agent.exe` exist. The controller is then `"$dir\runtime\node.exe" "$dir\src\console\mcp-server.ts"`.
+Check: `$dir\runtime\node.exe`, `$dir\src\console\mcp-server.ts` and `$dir\driver\asctrl-agent.exe` exist. The controller is then `"$dir\runtime\node.exe" "$dir\src\console\mcp-server.ts"`. Go on to step 3; skip 2b.
 
-## 2b. Or build from this checkout
+## 2b. Or build from this checkout (no release, or changing the driver)
+
+Skip this if you did 2a.
 
 ```powershell
 npm ci                                   # controller dependencies
@@ -44,7 +47,8 @@ Check: `agent-app\src-tauri\target\release\asctrl-agent.exe` exists. The control
 ## 3. Check the controller (nothing appears on screen)
 
 ```powershell
-'{"op":"list"}' | node src\console\jsonl.ts        # from a release folder: runtime\node.exe src\console\jsonl.ts
+'{"op":"list"}' | node src\console\jsonl.ts        # 2b, in the checkout
+'{"op":"list"}' | & "$dir\runtime\node.exe" "$dir\src\console\jsonl.ts"   # 2a
 ```
 
 Check: one JSON line with `"ok":true` that lists five tools: `connect`, `query`, `act`, `exec`, `resume`.
