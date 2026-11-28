@@ -83,7 +83,14 @@ export function fileLock(lock: string, waitMs = 5000): () => void {
       }
       return () => rmSync(lock, { force: true });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      // On Windows a lock file that another writer is still deleting can't be created again until it is gone (EPERM)
+      if (code === "EPERM" && process.platform === "win32") {
+        if (Date.now() > deadline) throw error;
+        pause(5);
+        continue;
+      }
+      if (code !== "EEXIST") throw error;
     }
     let pid = 0;
     let age = 0;
