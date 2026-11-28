@@ -1,6 +1,6 @@
 {
   "name": "asctrl",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Computer-use framework: a driver that gives an AI eyes and hands on a Windows computer, an MCP server for any agent, and a relay for remote machines",
   "license": "MIT",
   "repository": {

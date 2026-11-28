@@ -11,7 +11,7 @@ const request = z.discriminatedUnion("op", [
   z.object({ op: z.literal("list") }),
   z.object({ op: z.literal("call"), name: z.string(), arguments: z.record(z.string(), z.unknown()).optional() }),
 ]);
-const client = new Client({ name: process.env.TECH_NAME || "Asctrl JSONL", version: "0.2.0" });
+const client = new Client({ name: process.env.TECH_NAME || "Asctrl JSONL", version: "0.3.0" });
 const link = createLocalLink();
 const server = createAsctrlServer({ link });
 const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

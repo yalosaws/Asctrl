@@ -125,7 +125,7 @@ export interface ServerOptions {
 export function createAsctrlServer({ link, hosted = false, iconBaseUrl }: ServerOptions): McpServer {
   const { client } = link;
   const server = new McpServer(
-    { name: "asctrl", title: "Asctrl", version: "0.2.0", icons: orbIcons(iconBaseUrl) },
+    { name: "asctrl", title: "Asctrl", version: "0.3.0", icons: orbIcons(iconBaseUrl) },
     { instructions: instructions(hosted) + FIVE_TOOLS },
   );
   // The tools below are kept here, not shown: query and act reach them by name (see the end)
