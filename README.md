@@ -1,16 +1,29 @@
+<div align="center">
+
 # Asctrl
+
+**A computer-use framework for any AI agent: operate Windows PCs, locally or remotely.**
 
 **English** | [简体中文](README.zh-CN.md)
 
-Asctrl gives an AI agent a Windows desktop it can read and operate. A local driver reads Windows UI Automation controls, browser content and screenshots; it clicks, types, fills forms, runs whole sequences on the computer and reports what happened. The agent supplies the reasoning, over MCP or a plain JSON-lines subprocess.
+[MCP](#quick-start) · [Streamable HTTP](#http-connector-for-hosted-agents) · [JSON Lines](#agents-without-mcp) · [Remote control](#remote-access-self-hosted) · [MIT License](LICENSE)
 
-- **Targets by text, not pixels.** Steps name what they act on (`"Save"`, `"To"`), and the driver finds the control.
-- **Plans and programs run on the computer.** A sequence of steps, or a JavaScript program with loops and branches, runs on the driver and comes back only when it ends, asks, or a step fails.
-- **Five tools.** `connect`, `query`, `act`, `exec` and `resume` cover the whole surface.
-- **Local first.** By default the controller talks only to the driver on the same PC. Remote control works through a relay you host yourself.
-- **Any agent.** Use it from any MCP client, from a hosted agent over Streamable HTTP, or from any language that can run a subprocess.
+</div>
 
-In the release benchmark, Claude Code with Asctrl as its only computer interface passed 40 of 40 real tasks in a browser, Windows Settings, Word/Excel/PowerPoint and VS Code. See the [release verification report](docs/benchmarks.md).
+**Asctrl is a computer-use framework for any AI agent.** Plug it into the agent you already use, over MCP, Streamable HTTP or a plain JSON-lines subprocess, and that agent can see and operate a Windows PC: the one it runs on, or one across the internet through a relay you host yourself.
+
+A local driver reads Windows UI Automation controls, browser content and screenshots; it clicks, types, fills forms, runs whole sequences on the computer and reports what happened. The agent supplies the reasoning.
+
+## Why Asctrl
+
+- **Works with any agent.** Claude Code, any other MCP client, a hosted agent over Streamable HTTP (access keys or OAuth with PKCE), or your own program in any language through JSON lines. No SDK, no model lock-in: the agent brings the model, Asctrl brings the computer.
+- **Remote control built in.** Pair any agent with a PC anywhere using a six-digit code. Traffic goes over TLS through a relay on your own server; nothing depends on a third-party cloud. The person at the PC sees the session, can end it with one click, and the code rotates afterwards.
+- **Fast, because the work happens on the computer.** A plan or a JavaScript program runs on the driver and comes back only when it ends, asks, or a step fails, instead of a model round trip per click. Measured on the release build: 43 ms to read a window's text, 55 ms for a screenshot, about 0.44 s for a five-action program.
+- **Proven on real tasks.** With Asctrl as its only computer interface, Claude Code passed 40 of 40 real tasks in a browser, Windows Settings, Word/Excel/PowerPoint and VS Code, averaging under 9 model calls per task. Every result was checked against what the task left behind, not the model's word. See the [release verification report](docs/benchmarks.md).
+- **Reliable targeting.** Steps name what they act on (`"Save"`, `"To"`), and the driver finds it through UI Automation, the page itself (Chrome DevTools Protocol or the extension), or OCR, and pages in its own browser can be worked even while another window covers them. Popups that turn up mid-plan are dismissed between steps, `expect` checks the outcome, and a failed step reports the window's controls so the agent can re-plan from there.
+- **Gets cheaper with use.** A program that worked is kept as a skill on that computer and runs again with new arguments, without planning it again.
+- **Small surface.** Five tools (`connect`, `query`, `act`, `exec`, `resume`) cover everything, so an agent spends few tokens learning them.
+- **Local first and visible.** By default the controller talks only to the driver on the same PC. An on-screen orb shows every session, an audit log records operations, and `ASCTRL_TOOLS_DENY` removes operations you don't want offered.
 
 ## Contents
 

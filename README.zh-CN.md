@@ -1,16 +1,29 @@
+<div align="center">
+
 # Asctrl
+
+**可接入任何 AI agent 的电脑操作框架：本机或远程操作 Windows 电脑。**
 
 [English](README.md) | **简体中文**
 
-Asctrl 让 AI agent 读取并操作一台 Windows 电脑。本机驱动读取 Windows UI Automation 控件、浏览器页面内容和屏幕截图，可以点击、输入、填写表单，在电脑上整段执行操作序列，并报告结果。推理由 agent 负责，通过 MCP 或纯 JSON Lines 子进程与 Asctrl 对接。
+[MCP](#快速开始) · [Streamable HTTP](#供托管-agent-使用的-http-连接器) · [JSON Lines](#接入没有-mcp-的-agent) · [远程控制](#远程控制自托管) · [MIT 许可证](LICENSE)
 
-- **按文字定位，而不是按像素。** 步骤写明要操作的文字（如 `"保存"`、`"收件人"`），由驱动找到对应控件。
-- **计划和程序在被控电脑上运行。** 一串步骤，或带循环和分支的 JavaScript 程序，在驱动端执行，只在结束、需要询问或某一步失败时才返回。
-- **只有五个工具。** `connect`、`query`、`act`、`exec`、`resume` 覆盖全部功能。
-- **默认只连本机。** 控制端默认只与同一台电脑上的驱动通信。远程控制需要通过你自己部署的中继。
-- **适配任意 agent。** 可用于任何 MCP 客户端、通过 Streamable HTTP 接入的托管 agent，或任何能启动子进程的编程语言。
+</div>
 
-在发布基准测试中，以 Asctrl 作为唯一电脑操作接口的 Claude Code 完成了全部 40 个真实任务（40/40），覆盖浏览器、Windows 设置、Word/Excel/PowerPoint 和 VS Code。详见[发布验证报告](docs/benchmarks.md)（英文）。
+**Asctrl 是一个可以接入任何 AI agent 的电脑操作（computer-use）框架。** 把它接到你正在用的 agent 上，无论通过 MCP、Streamable HTTP 还是纯 JSON Lines 子进程，这个 agent 就能看到并操作一台 Windows 电脑：可以是它所在的这台，也可以是通过你自己部署的中继连接的远程电脑。
+
+本机驱动读取 Windows UI Automation 控件、浏览器页面内容和屏幕截图，可以点击、输入、填写表单，在电脑上整段执行操作序列，并报告结果。推理由 agent 负责。
+
+## 为什么选择 Asctrl
+
+- **接入任何 agent。** Claude Code、任何其他 MCP 客户端、通过 Streamable HTTP 接入的托管 agent（访问密钥或带 PKCE 的 OAuth），或者用任何语言写的程序通过 JSON Lines 接入。不需要 SDK，也不绑定模型：模型由 agent 提供，电脑由 Asctrl 提供。
+- **内置远程控制。** 用六位配对码，就能让任何 agent 连上任何地方的电脑。流量经 TLS 加密，通过部署在你自己服务器上的中继转发，不依赖第三方云服务。被控电脑前的人能看到会话，一键即可结束，结束后配对码随即更换。
+- **快，因为工作在被控电脑上完成。** 计划或 JavaScript 程序在驱动上运行，只在结束、需要询问或某一步失败时才返回，而不是每点一下都要模型往返一次。发布版实测：读取窗口文字 43 毫秒，截图 55 毫秒，一个五步操作的程序约 0.44 秒。
+- **经过真实任务检验。** 以 Asctrl 作为唯一电脑操作接口，Claude Code 在浏览器、Windows 设置、Word/Excel/PowerPoint 和 VS Code 中完成了全部 40 个真实任务（40/40），平均每个任务不到 9 次模型调用。每个结果都按任务实际留下的产物检查，而不是听模型自述。详见[发布验证报告](docs/benchmarks.md)（英文）。
+- **定位可靠。** 步骤写明要操作的文字（如 `"保存"`、`"收件人"`），驱动通过 UI Automation、页面本身（Chrome DevTools 协议或浏览器扩展）或 OCR 找到它；它自己浏览器里的页面即使被其他窗口遮挡也能操作。计划执行中冒出的弹窗会在步骤之间自动关闭，`expect` 检查结果；某一步失败时，报告会列出窗口控件，agent 可以据此重新规划。
+- **越用越省。** 成功运行过的程序会作为技能保存在那台电脑上，以后换上新参数直接再运行，无需重新规划。
+- **接口精简。** 只有五个工具（`connect`、`query`、`act`、`exec`、`resume`），agent 学会它们只需很少的 token。
+- **默认本机、全程可见。** 控制端默认只与同一台电脑上的驱动通信。屏幕上的悬浮球显示每个会话，操作日志记录每次操作，`ASCTRL_TOOLS_DENY` 可以移除你不想开放的操作。
 
 ## 目录
 
