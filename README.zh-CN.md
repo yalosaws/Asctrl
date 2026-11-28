@@ -8,6 +8,8 @@
 
 [MCP](#快速开始) · [Streamable HTTP](#供托管-agent-使用的-http-连接器) · [JSON Lines](#接入没有-mcp-的-agent) · [远程控制](#远程控制自托管) · [MIT 许可证](LICENSE)
 
+[![Asctrl MCP server](https://glama.ai/mcp/servers/yalosaws/Asctrl/badges/score.svg)](https://glama.ai/mcp/servers/yalosaws/Asctrl)
+
 </div>
 
 **Asctrl 是一个可以接入任何 AI agent 的电脑操作（computer-use）框架。** 把它接到你正在用的 agent 上，无论通过 MCP、Streamable HTTP 还是纯 JSON Lines 子进程，这个 agent 就能看到并操作一台 Windows 电脑：可以是它所在的这台，也可以是通过你自己部署的中继连接的远程电脑。

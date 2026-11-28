@@ -8,6 +8,8 @@
 
 [MCP](#quick-start) · [Streamable HTTP](#http-connector-for-hosted-agents) · [JSON Lines](#agents-without-mcp) · [Remote control](#remote-access-self-hosted) · [MIT License](LICENSE)
 
+[![Asctrl MCP server](https://glama.ai/mcp/servers/yalosaws/Asctrl/badges/score.svg)](https://glama.ai/mcp/servers/yalosaws/Asctrl)
+
 </div>
 
 **Asctrl is a computer-use framework for any AI agent.** Plug it into the agent you already use, over MCP, Streamable HTTP or a plain JSON-lines subprocess, and that agent can see and operate a Windows PC: the one it runs on, or one across the internet through a relay you host yourself.
