@@ -6,7 +6,7 @@
 import { center, home, monitorAt, monitors, pt, rect, type Pt, type R } from "./geo";
 import { orb } from "./orb";
 import { toolEnded, toolStarted } from "./think";
-import { BALL, beat, body, busy, DROP_AT, holdUntil, job, keep, more, Pointer, tempo } from "./body";
+import { BALL, beat, body, busy, DROP_AT, holdUntil, job, keep, more, Pointer, PTR_MIN, tempo } from "./body";
 import { bloom, dart, Outline, ripple, strand } from "./light";
 import { breathe, pulse } from "./edge";
 import { closeCard, deckRect, fillEntries, fillLines, openCard, progress, scan, setPanelHooks, skeleton, termEnd, termStart, type Card } from "./panel";
@@ -204,8 +204,10 @@ function endZone(z: Zone, ms: number) {
   probe.mark({ k: "frame-", id: z.pid });
   if (zones.get(z.key) === z) zones.delete(z.key);
   if (zone === z) zone = [...zones.values()].sort((x, y) => y.hot - x.hot)[0] ?? null;
-  // Other work goes on elsewhere: only this window's pointers come back (all of them do once the work is done)
+  // Other work goes on elsewhere: only this window's pointers come back (all of them do once the work is done).
+  // The last frame gone: its pointers wait a moment for the next work to take them over, then come back.
   if (zones.size) void recallCrew(z.key);
+  else recallIdle(z.key);
 }
 
 /** The frame p is in: the last one worked in first */
@@ -335,7 +337,7 @@ async function pressAt(p: Pointer, outcome: Promise<boolean | null>, count: numb
     return p.fail();
   }
   // The press plays on while the pointer already sets off for its next click (the press only scales it, the
-  // glide only moves it): waiting for it here would add a press to every click of a busy column
+  // glide only moves it): waiting for it here would add a press to every click of a busy pointer
   probe.mark({ k: "press", id: p.pid, x: at.x, y: at.y });
   pressing++;
   void (async () => {
@@ -350,38 +352,129 @@ async function pressAt(p: Pointer, outcome: Promise<boolean | null>, count: numb
   })();
 }
 
-/** How many pointers share the work: the app being worked on is cut into this many columns, left to right, and
- *  each column has its own pointer, in its own colour (blue, violet, pink, teal from the left) */
+/** The most pointers out in one window at once, each in its own colour (blue, violet, pink, teal). Any of them
+ *  goes anywhere (pick): a pointer waits where it last pressed, so work that goes back and forth (a field, then
+ *  Submit, then the field again) finds one already there, and clicks coming faster than one pointer can go are
+ *  shared out between several instead of queueing behind one. */
 const STRIPS = 4;
-/** The pointers working in one window: one per column, once sent out (it stays out until the work there is done),
- *  what each still has to do in order (a click in its column waits for its earlier ones), and how many clicks
- *  each has queued that it has not set off for yet */
-type Crew = { ptrs: (Pointer | null)[]; queue: Promise<unknown>[]; waiting: number[]; hue: number };
+/** A click within this many px of where a pointer is (or is going) is that pointer's: it is already there */
+const NEAR = 48;
+/** The pointers working in one window, by slot: each slot's pointer once sent out (it stays out until the work
+ *  there is done), what it still has to do in order, how many clicks it has queued that it has not set off for
+ *  yet, and where its last click is */
+type Crew = {
+  ptrs: (Pointer | null)[];
+  queue: Promise<unknown>[];
+  waiting: number[];
+  hue: number;
+  /** Clicks each slot has queued and not finished (0: its pointer, if out, has nothing to do) */
+  pending: number[];
+  /** Where each slot's pointer last went or is going */
+  aim: (Pt | null)[];
+  /** Pointers taken over from another window that have not worked here yet, and when they are sent back */
+  stale?: Set<Pointer>;
+  sweep?: number;
+  recall?: number;
+};
+const working = (c: Crew) => c.pending.some((n) => n > 0);
 /** A crew per framed window, so two windows worked at once each have their own pointers instead of one pointer
  *  flying back and forth between them */
 const crews = new Map<string, Crew>();
 let crewsMade = 0;
 /** Pointers still on their way or pressing (waiting for their action to happen): the work is not done while any is */
 let pressing = 0;
+/** How long pointers left without work (their window's frame gone) wait for the next work before coming back */
+const IDLE_MS = 2500;
+/** How long pointers taken over by a new window may stand about there unused before they come back: by then the
+ *  work there has started, and the ones it took are the ones it needs */
+const STALE_MS = 1200;
 
-/** The crew of the window p is in (of the screen when nothing is framed there) */
+/** The crew of the window p is in (of the screen when nothing is framed there). A window worked on for the first
+ *  time takes over the pointers left idle by the last one, which glide over from where they are, rather than the
+ *  ball pouring out new ones while the old ones stand about; only two windows worked at once get a crew each */
 function crewOf(p: Pt): Crew {
   const key = zoneAt(p)?.key ?? "screen";
   let c = crews.get(key);
   if (!c) {
+    c = idleCrew() ?? undefined;
+    if (c) {
+      // The ones the new work does not take up within a moment come back into the ball
+      window.clearTimeout(c.recall);
+      window.clearTimeout(c.sweep);
+      const crew = c;
+      crew.stale = new Set(crew.ptrs.filter((q): q is Pointer => !!q));
+      crew.sweep = window.setTimeout(() => sendBackStale(crew), STALE_MS);
+    }
     // A second window's pointers take other colours than the first's
-    c = { ptrs: Array(STRIPS).fill(null), queue: Array.from({ length: STRIPS }, () => Promise.resolve()), waiting: Array(STRIPS).fill(0), hue: (crewsMade++ * 2) % 4 };
+    else c = { ptrs: Array(STRIPS).fill(null), queue: Array.from({ length: STRIPS }, () => Promise.resolve()), waiting: Array(STRIPS).fill(0), hue: (crewsMade++ * 2) % 4, pending: Array(STRIPS).fill(0), aim: Array(STRIPS).fill(null) };
     crews.set(key, c);
   }
   return c;
 }
 
-/** Whose column p is in: columns of the framed window, or of the screen when nothing is framed */
-function stripOf(p: Pt): number {
-  // The window's columns, not the frame's: they stay the same however the frame is cut or grows
-  const z = zoneAt(p);
-  const r = z?.win ?? z?.r ?? monitorAt(p).work;
-  return Math.min(STRIPS - 1, Math.max(0, Math.floor(((p.x - r.x) / Math.max(1, r.w)) * STRIPS)));
+/** Pointers taken over from the last window that the work here has not used: back into the ball */
+function sendBackStale(c: Crew) {
+  const stale = c.stale;
+  c.stale = undefined;
+  if (!stale) return;
+  let sent = 0;
+  c.ptrs.forEach((ptr, j) => {
+    if (!ptr || !stale.has(ptr) || ptr === held || c.pending[j] > 0) return;
+    c.ptrs[j] = null;
+    const back = c.queue[j].then(() => beat((sent++) * 70)).then(() => comeBack(ptr));
+    c.queue[j] = back.catch(() => {});
+    const settled = back.catch(() => {}).finally(() => returning.delete(settled));
+    returning.add(settled);
+  });
+}
+
+/** Pointers out with nothing to do, taken off their window: the latest crew that is not working and whose window
+ *  has no frame any more, or had no action for a while (work in two windows at once keeps both crews) */
+function idleCrew(): Crew | null {
+  const now = performance.now();
+  for (const [key, c] of [...crews].reverse()) {
+    const z = zones.get(key);
+    if (working(c) || !c.ptrs.some(Boolean) || (held && c.ptrs.includes(held))) continue;
+    if (z && now - z.hot < BOTH_MS) continue;
+    crews.delete(key);
+    // Where they stood in the last window says nothing about where they will be needed here
+    c.aim.fill(null);
+    return c;
+  }
+  return null;
+}
+
+/** The frame of the window these pointers worked in has gone and nothing else is framed: they come back unless
+ *  new work takes them over first */
+function recallIdle(key: string) {
+  const c = crews.get(key);
+  if (!c) return;
+  window.clearTimeout(c.recall);
+  c.recall = window.setTimeout(() => {
+    if (crews.get(key) === c && !working(c)) void recallCrew(key);
+  }, IDLE_MS);
+}
+
+/** Which pointer of the window's crew takes a click at p: the one already there or on its way there; else, while
+ *  fewer than STRIPS are out, a new one out of the ball, so the others stay where they are for clicks that come
+ *  back to them; else the nearest with nothing to do; else the one with the least still to do (nearest of those) */
+function pick(c: Crew, p: Pt): number {
+  const where = (j: number): Pt | null => c.aim[j] ?? (c.ptrs[j] ? { x: c.ptrs[j]!.x, y: c.ptrs[j]!.y } : null);
+  const dist = (j: number) => {
+    const w = where(j);
+    return w ? Math.hypot(w.x - p.x, w.y - p.y) : Infinity;
+  };
+  const slots = [...Array(STRIPS).keys()];
+  const out = slots.filter((j) => (c.ptrs[j] || c.pending[j] > 0) && c.ptrs[j] !== held);
+  const nearest = (js: number[]) => js.reduce((a, b) => (dist(b) < dist(a) ? b : a), js[0]);
+  const there = out.filter((j) => dist(j) <= NEAR);
+  if (there.length) return nearest(there);
+  const empty = slots.find((j) => !c.ptrs[j] && c.pending[j] === 0);
+  if (empty !== undefined) return empty;
+  const free = out.filter((j) => c.pending[j] === 0);
+  if (free.length) return nearest(free);
+  const least = Math.min(...out.map((j) => c.pending[j]));
+  return nearest(out.filter((j) => c.pending[j] === least));
 }
 
 /** How late (ms) a pointer may start on a click before it hurries: past this it goes quicker the later it is */
@@ -395,51 +488,86 @@ const RUSH_TOP = 6;
 const rushFor = (late: number, behind = 0) =>
   Math.min(RUSH_TOP, Math.max(1 + 3 * Math.min(1, Math.max(0, late - LATE_OK) / (LATE_MAX - LATE_OK)), 1 + 1.25 * behind));
 
-/** Column i's pointer goes to p in the arrow shape: from wherever it last worked, or, the first time, out of the
+/** The rhythm of the work: when the last pointer action started, and the gap (ms) between them, smoothed. A pause
+ *  longer than PACE_RESET starts a new stretch with no rhythm yet. */
+let lastActionAt = -Infinity;
+let gapNow = 0;
+const PACE_RESET = 1500;
+/** The share of the gap to the next action a glide may take: it lands, and its press shows, before that starts */
+const GLIDE_SHARE = 0.7;
+/** The gap a stretch of work is taken to have before its second action shows its rhythm (Asctrl's clicks come
+ *  a few hundred ms apart): the first pointer out of the ball keeps to it too */
+const FIRST_GAP = 320;
+function noteAction(t0: number) {
+  const gap = t0 - lastActionAt;
+  // The other targets of the same action (one sortie each, all at its start) are not a rhythm
+  if (gap < 1) return;
+  lastActionAt = t0;
+  gapNow = gap > PACE_RESET ? 0 : gapNow ? gapNow * 0.5 + gap * 0.5 : gap;
+}
+/** How much quicker than its own pace a glide that would take `ms` has to go to fit the rhythm: the whole animation
+ *  played faster, nothing of it left out, so the pointer keeps up instead of falling behind and catching up */
+function paceFor(ms: number): number {
+  const gap = gapNow || FIRST_GAP;
+  return Math.min(RUSH_TOP, Math.max(1, ms / Math.min(gap * GLIDE_SHARE, GLIDE_TARGET)));
+}
+/** The longest a glide to a click takes: the click has already happened when the pointer sets off (it starts
+ *  with the action, which lands a few ms later), so the glide is how far its press trails the real click */
+const GLIDE_TARGET = 100;
+/** How long a glide over d px takes at the pointer's own pace (the moveTo durations below, with their floor) */
+const glideMs = (ms: number) => Math.max(PTR_MIN.move, ms / tempo());
+
+/** Slot i's pointer goes to p in the arrow shape: from wherever it last worked, or, the first time, out of the
  *  still ball (once the ball is in place, `ready`) as a drop that takes the arrow shape there */
 async function bring(c: Crew, i: number, p: Pt, rush: number, ready?: Promise<unknown>, near?: (ptr: Pointer) => void): Promise<Pointer> {
   const ptr = c.ptrs[i];
+  if (ptr) c.stale?.delete(ptr);
   if (ptr) {
-    ptr.rush = rush;
     const d = Math.hypot(ptr.x - p.x, ptr.y - p.y);
+    const ms = Math.min(360, Math.max(150, d * 0.45));
+    ptr.rush = Math.max(rush, paceFor(glideMs(ms)));
     // Already there (sent ahead by fxPlan): nothing to glide, it presses at once
     if (d < 1) {
       near?.(ptr);
       return ptr;
     }
-    await ptr.moveTo(p, Math.min(360, Math.max(150, d * 0.45)), Math.min(30, d * 0.1), near && (() => near(ptr)));
+    await ptr.moveTo(p, ms, Math.min(30, d * 0.1), near && (() => near(ptr)));
     return ptr;
   }
   // It pours out of the ball once the ball is over the app, or on the way there if the action has already
   // happened: waiting for the whole flight drew the first click of a stretch of work half a second late
-  await Promise.race([ready, sleep(rush > 1 ? 0 : 160)]);
+  await Promise.race([ready, sleep(Math.max(rush, paceFor(glideMs(260))) > 1 ? 0 : 160)]);
   const o = body.pos;
   const fresh = new Pointer(o.x - DROP_AT.x, o.y - DROP_AT.y, i + c.hue);
-  fresh.rush = rush;
+  const far = Math.hypot(p.x - fresh.x, p.y - fresh.y);
+  const ms = Math.min(420, Math.max(260, far * 0.6));
+  fresh.rush = Math.max(rush, paceFor(glideMs(ms)));
   c.ptrs[i] = fresh;
   body.kick("w", -160);
   body.kick("h", 120);
-  const far = Math.hypot(p.x - fresh.x, p.y - fresh.y);
   // The drop takes the arrow shape on its way rather than after it lands: a long first trip (the orb waiting
-  // over another program's window) drew its press most of a second late
-  await Promise.all([fresh.moveTo(p, Math.min(420, Math.max(260, far * 0.6)), Math.min(40, far * 0.12)), beat(120).then(() => fresh.arrow(260))]);
+  // over another program's window) drew its press most of a second late. The shape change keeps to the
+  // glide's pace, so a hurried pour is the same pour played faster.
+  await Promise.all([fresh.moveTo(p, ms, Math.min(40, far * 0.12)), beat(120 / fresh.rush).then(() => fresh.arrow(260))]);
   return fresh;
 }
 
-/** The pointer whose column p is in goes there (after whatever it is still doing) and then does `work`.
+/** The pointer picked for p (pick) goes there (after whatever it is still doing) and then does `work`.
  *  `arrived` resolves with it once it is at p; `done` once the work is finished too. `t0` is when the action
  *  really started: a pointer that only gets to it late goes quicker (rushFor), so it never trails far behind. */
 function crewAt(p: Pt, work: (ptr: Pointer) => Promise<unknown> = async () => {}, t0 = performance.now(), ready?: Promise<unknown>) {
   // A pointer that is behind starts its work (the press) in the last stretch of its glide, not after it: the
   // two overlap, which wins back most of a press's time on every click it is late for
-  const i = stripOf(p);
   const c = crewOf(p);
+  const i = pick(c, p);
+  c.aim[i] = p;
   let arrive!: (ptr: Pointer) => void;
   let fail!: (e: unknown) => void;
   const arrived = new Promise<Pointer>((res, rej) => ((arrive = res), (fail = rej)));
   pressing++;
+  c.pending[i]++;
   c.waiting[i]++;
-  // One more click for this column: a pointer already gliding there hurries from now on, not only next time
+  // One more click for this pointer: if it is already gliding somewhere it hurries from now on, not only next time
   const out = c.ptrs[i];
   if (out) out.rush = Math.max(out.rush, rushFor(0, c.waiting[i]));
   const done = c.queue[i]
@@ -456,7 +584,10 @@ function crewAt(p: Pt, work: (ptr: Pointer) => Promise<unknown> = async () => {}
       c.ptrs[i]?.remove();
       c.ptrs[i] = null;
     })
-    .finally(() => pressing--);
+    .finally(() => {
+      pressing--;
+      c.pending[i]--;
+    });
   c.queue[i] = done;
   return { arrived, done };
 }
@@ -464,11 +595,18 @@ function crewAt(p: Pt, work: (ptr: Pointer) => Promise<unknown> = async () => {}
 /** One pointer goes back into the ball as a drop and is taken in */
 async function comeBack(ptr: Pointer) {
   try {
+    // Coming back hurries for no click: at its own pace, however fast its last glide was played
+    ptr.rush = 1;
     await ptr.drop(220);
-    const home = body.pos;
-    const back = { x: home.x - DROP_AT.x, y: home.y - DROP_AT.y };
-    const dist = Math.hypot(back.x - ptr.x, back.y - ptr.y);
-    await ptr.moveTo(back, Math.min(520, Math.max(240, dist * 0.7)), Math.min(30, dist * 0.08));
+    // Into the ball where it is when the drop gets there: a ball that moved meanwhile (off to the next window)
+    // is followed, a short glide more each time, rather than the drop vanishing where the ball used to be
+    for (let i = 0; i < 4; i++) {
+      const home = body.pos;
+      const back = { x: home.x - DROP_AT.x, y: home.y - DROP_AT.y };
+      const dist = Math.hypot(back.x - ptr.x, back.y - ptr.y);
+      if (dist < 4) break;
+      await ptr.moveTo(back, i ? Math.min(240, Math.max(120, dist * 0.5)) : Math.min(520, Math.max(240, dist * 0.7)), i ? 0 : Math.min(30, dist * 0.08));
+    }
     body.kick("w", 200);
     body.kick("h", -150);
   } finally {
@@ -481,7 +619,8 @@ function recallCrew(key: string): Promise<void> {
   const c = crews.get(key);
   if (!c) return Promise.resolve();
   crews.delete(key);
-  return Promise.all(
+  window.clearTimeout(c.recall);
+  const all = Promise.all(
     c.ptrs.map((ptr, i) => {
       if (!ptr || ptr === held) return null;
       c.ptrs[i] = null;
@@ -490,21 +629,28 @@ function recallCrew(key: string): Promise<void> {
       return back;
     }),
   ).then(() => {});
+  // Still on their way back when the work ends: the orb waits for them before it goes home
+  const settled = all.catch(() => {}).finally(() => returning.delete(settled));
+  returning.add(settled);
+  return all;
 }
+/** Crews on their way back into the ball */
+const returning = new Set<Promise<void>>();
 
 /** The work is done (or the link is gone): every pointer comes back into the ball, each once it has finished */
 export function recallPointers(): Promise<void> {
-  return Promise.all([...crews.keys()].map(recallCrew)).then(() => {});
+  return Promise.all([...[...crews.keys()].map(recallCrew), ...returning]).then(() => {});
 }
 
 /**
- * The pointer of the column p is in goes there and presses when its action really happens; then it waits there
- * for its column's next click, and is not called back until the work is done. Each pointer keeps to its own
- * column of the app, so the work is shared out, not taken by whichever is nearest. It sets off the moment the
+ * A pointer (pick) goes to p and presses when its action really happens; then it waits there for a click that
+ * comes back to it, and is not called back until the work is done. Clicks coming faster than one pointer can go
+ * are shared out between several (up to STRIPS) instead of queueing behind one. It sets off the moment the
  * action starts, not after the ball's own animations, and hurries when it is behind (rushFor). Only the drawing
  * overlaps; the actions run one after another as always.
  */
 function sortie(p: Pt, outcome: Promise<boolean | null>, count: number, t0: number, ready: Promise<unknown>) {
+  noteAction(t0);
   crewAt(p, (ptr) => pressAt(ptr, outcome, count, p), t0, ready);
 }
 
@@ -596,13 +742,14 @@ function zoneSpot(r: R): Pt {
 const above = (p: Pt) => station(p);
 
 /** A pointer at p: the one held down goes there; otherwise the ball waits over the app and the pointer of
- *  p's column goes */
+ *  picked for p goes */
 async function pointTo(p: Pt): Promise<Pointer> {
   if (held) {
     await held.moveTo(p, 300);
     return held;
   }
   await fly(above(p));
+  noteAction(performance.now());
   return crewAt(p).arrived;
 }
 
@@ -1138,7 +1285,7 @@ export function fxStart(e: FxEvent) {
   if (FILE.has(e.tool)) return fileStart(e);
 }
 
-/** A batch has found where its next click will land, while the step before it still runs: that column's pointer
+/** A batch has found where its next click will land, while the step before it still runs: the pointer picked for it
  *  sets off now, so it is there (or nearly) when the click happens instead of only leaving then. Too late
  *  (the click has already started) and it is left out. */
 export function fxPlan(e: FxEvent) {
