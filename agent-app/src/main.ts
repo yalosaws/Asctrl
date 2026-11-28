@@ -52,9 +52,11 @@ function renderCode(code: string) {
 
 // Panels sit next to the orb: position goes on `translate`, the show/hide scale on `transform`, so they don't interfere.
 // Size is measured once when shown; layout is never read while the orb moves.
+const consent = $("consent");
 const PANELS: [HTMLElement, "left" | "below"][] = [
   [codeCard, "left"],
   [menu, "left"],
+  [consent, "left"],
 ];
 const sizes = new Map<HTMLElement, { w: number; h: number }>();
 
@@ -84,9 +86,16 @@ orb.onMove(() => {
   for (const [p, prefer] of PANELS) placePanel(p, prefer);
 });
 
+// What each panel should be: one closing is not hidden until its animation ends, and asked to show again
+// before then (a second question right after an answer), it has to come back rather than vanish
+const wanted = new Map<HTMLElement, boolean>();
+const panelShown = (p: HTMLElement) => wanted.get(p) ?? !p.hidden;
+
 function showPanel(p: HTMLElement, on: boolean, interactive = false) {
   const prefer = PANELS.find(([q]) => q === p)?.[1] ?? "left";
-  if (on === !p.hidden) {
+  const was = panelShown(p);
+  wanted.set(p, on);
+  if (on === was) {
     if (on) {
       sizes.set(p, { w: p.offsetWidth, h: p.offsetHeight });
       placePanel(p, prefer);
@@ -102,7 +111,10 @@ function showPanel(p: HTMLElement, on: boolean, interactive = false) {
     if (p !== menu) sheen(p, 260);
   } else {
     const a = play(p, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.7)" }], { duration: 220, easing: EASE.in });
-    a.finished.then(() => (p.hidden = true), () => (p.hidden = true));
+    const done = () => {
+      if (!wanted.get(p)) p.hidden = true;
+    };
+    a.finished.then(done, done);
   }
   if (interactive) hit(p, on);
 }
@@ -120,7 +132,7 @@ function closeMenuSoon() {
   menuTimer = window.setTimeout(() => showPanel(menu, false, true), 500);
 }
 // Only a click opens the menu: hovering over the orb shows nothing, so the pointer passing by never pops it up
-orbHit.addEventListener("click", () => (menu.hidden ? openMenu() : showPanel(menu, false, true)));
+orbHit.addEventListener("click", () => (panelShown(menu) ? showPanel(menu, false, true) : openMenu()));
 orbHit.addEventListener("mouseleave", closeMenuSoon);
 menu.addEventListener("mouseenter", () => window.clearTimeout(menuTimer));
 menu.addEventListener("mouseleave", closeMenuSoon);
@@ -150,6 +162,50 @@ $("btn-end").addEventListener("click", () => {
   if (isTauri) invoke("disconnect");
   else render({ state: "ready", code: lastCode });
 });
+
+// ---------------- Question: an action that can't be undone or sends something out ----------------
+
+type Ask = { techName: string; what: string; level: "irreversible" | "external"; timeoutSec: number };
+let askTimer: number | undefined;
+
+function showAsk(q: Ask) {
+  $("consent-name").textContent = q.techName || "The AI";
+  $("consent-ask").textContent = q.level === "external" ? "wants to send something out" : "wants to do something that can't be undone";
+  $("act-what").textContent = q.what;
+  showPanel(menu, false, true);
+  showPanel(consent, true, true);
+  orb.setMood("ask");
+  orb.bump(1);
+  const bar = $("timer-bar");
+  const started = Date.now();
+  window.clearInterval(askTimer);
+  const tick = () => {
+    const left = Math.max(0, q.timeoutSec - (Date.now() - started) / 1000);
+    bar.style.transform = `scaleX(${left / q.timeoutSec})`;
+    $("timer-sec").textContent = String(Math.ceil(left));
+    if (left <= 0) window.clearInterval(askTimer);
+  };
+  tick();
+  askTimer = window.setInterval(tick, 200);
+}
+
+function hideAsk() {
+  window.clearInterval(askTimer);
+  if (!panelShown(consent)) return;
+  showPanel(consent, false, true);
+  if (state === "connected") orb.setMood("idle");
+}
+
+async function answer(allow: boolean) {
+  hideAsk();
+  if (allow) {
+    orb.setMood("happy");
+    ripple(orb.pos, { size: 60, ms: 700 });
+  }
+  if (isTauri) await invoke("respond", { allow });
+}
+$("btn-allow").addEventListener("click", () => answer(true));
+$("btn-deny").addEventListener("click", () => answer(false));
 
 // ---------------- State machine ----------------
 
@@ -266,8 +322,12 @@ async function boot() {
       else if (p.phase === "step") fxStep(p);
       else fxEnd(p);
     });
+    await listen<Ask | null>("ask", (e) => (e.payload ? showAsk(e.payload) : hideAsk()));
     $("admin-tag").hidden = !(await invoke<boolean>("is_admin"));
     render(await invoke<Status>("get_status"));
+    // A question already up when the overlay (re)loads
+    const q = await invoke<Ask | null>("get_question");
+    if (q) showAsk(q);
     void entrance();
   } else if (probe.on) {
     // test/fxcheck.ts: a recorded log played through the real overlay, measured as it draws

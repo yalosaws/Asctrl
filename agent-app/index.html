@@ -51,5 +51,19 @@
         <button class="btn ghost" id="btn-quit">Quit</button>
       </div>
     </div>
+
+    <!-- Question: an action that can't be undone or sends something out waits for the person's yes -->
+    <div class="panel ask" id="consent" role="alertdialog" aria-modal="true" aria-labelledby="consent-title" aria-describedby="act-what" hidden>
+      <h2 id="consent-title"><b id="consent-name"></b> <span id="consent-ask"></span></h2>
+      <p class="sheet-sub">It is about to:</p>
+      <p class="act-what" id="act-what"></p>
+      <p class="sheet-note">If you don't answer, it is not done.</p>
+      <div class="timer"><div class="timer-bar" id="timer-bar"></div></div>
+      <p class="timer-text">Declining automatically in <span id="timer-sec">120</span> s</p>
+      <div class="actions">
+        <button class="btn ghost" id="btn-deny">Deny</button>
+        <button class="btn primary" id="btn-allow">Allow</button>
+      </div>
+    </div>
   </body>
 </html>

@@ -22,6 +22,7 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { createAsctrlServer, newLink, ICON_DIR, ICON_SIZES, type Link } from "./mcp-server.ts";
 import { TechClient, validateRelayUrl } from "./tech-client.ts";
 import { AsctrlOAuthProvider, AuthStore, callerOf, defaultStoreFile } from "./auth.ts";
+import { isMain } from "../shared/main.ts";
 
 interface Session {
   transport: StreamableHTTPServerTransport;
@@ -252,7 +253,7 @@ function keysCommand(args: string[]) {
   console.log(`(store: ${store.file})`);
 }
 
-if (import.meta.main) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   if (argv[0] === "keys") keysCommand(argv.slice(1));
   else {

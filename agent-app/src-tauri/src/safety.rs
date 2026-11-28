@@ -1,4 +1,5 @@
-//! L5: what an action does to the world, and a record of what was done.
+//! L5: what an action does to the world, asking the person at the computer before what can't be taken back, and
+//! a record of what was done.
 //!
 //! Each action has an effect level:
 //! - read: looks only (observe, screenshot, read_text, wait_for, ...).
@@ -12,9 +13,15 @@
 //! - A PowerShell command that deletes, formats, uninstalls, shuts down or changes the system's protection is
 //!   irreversible; one that sends mail or posts to the web is external.
 //! - Enter (typed with the text, or pressed) in a messaging program or in a message field sends: external.
+//! - Restarting the computer is irreversible: what is open and unsaved goes.
+//!
+//! The levels that need the person's yes are set on this computer (`ASCTRL_CONFIRM`: "off", "external", or the
+//! default "external,irreversible"), never by the caller. Asking shows on the overlay, with what is about to be
+//! done; no answer in time is a no, and a no means nothing was done. Everything the AI may do is still checked
+//! this way inside plans and programs, step by step.
 //!
 //! Every action (not the looking) is appended to %LOCALAPPDATA%\Asctrl\actions.log, one JSON line each: when, who
-//! drove, the tool, what it aimed at, its level, and how it went.
+//! drove, the tool, its level, whether the person was asked and said yes, and how it went.
 //! Typed text and values are recorded by their length only.
 
 use crate::tools::Output;
@@ -148,14 +155,69 @@ pub fn level(tool: &str, args: &Value) -> (Level, String) {
             l = Level::Irreversible;
         }
     }
+    if tool == "restart_computer" && args.get("cancel").and_then(Value::as_bool) != Some(true) && args.get("prepareOnly").and_then(Value::as_bool) != Some(true) {
+        l = Level::Irreversible;
+        what = "Restart the computer".into();
+    }
     if let Some(d) = args.get("effect").and_then(Value::as_str).and_then(Level::parse) {
         l = l.max(d);
     }
     (l, what)
 }
 
+/// Whether `l` needs the person's yes, by `ASCTRL_CONFIRM` as set on this computer
+fn needs_yes_by(set: Option<&str>, l: Level) -> bool {
+    let set = set.unwrap_or("external,irreversible").trim().to_lowercase();
+    if set == "off" || set == "0" || set == "false" || set.is_empty() {
+        return false;
+    }
+    set.split(',').any(|s| Level::parse(s.trim()) == Some(l))
+}
+
+fn needs_yes(l: Level) -> bool {
+    needs_yes_by(std::env::var("ASCTRL_CONFIRM").ok().as_deref(), l)
+}
+
+/// Before an action: ask the person when its level needs it. Whether they were asked and said yes, and the reply
+/// to give instead when the action must not go ahead.
+pub async fn gate(tool: &str, args: &Value, l: Level, what: &str) -> (Option<bool>, Option<Output>) {
+    if !needs_yes(l) {
+        return (None, None);
+    }
+    let shown = describe(tool, args, what);
+    if crate::confirm_act(&shown, l.as_str()).await {
+        return (Some(true), None);
+    }
+    let why = if l == Level::External { "it sends something out to someone else" } else { "it can't be undone" };
+    let mut o = crate::tools::fail(format!(
+        "The person at the computer did not allow this ({why}): {shown}. Nothing was done. Ask them, or do something else."
+    ));
+    o.data = Some(json!({ "refused": true, "effect": l.as_str() }));
+    (Some(false), Some(o))
+}
+
+/// What is about to be done, in words for the person at the computer
+fn describe(tool: &str, args: &Value, what: &str) -> String {
+    let win = match args.get("window") {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.as_i64().map(|h| crate::winmgr::title_of(h as isize)).unwrap_or_default(),
+        _ => String::new(),
+    };
+    let in_win = if win.is_empty() { String::new() } else { format!(" in \"{}\"", crate::uia::clip(&win, 60)) };
+    let verb = match tool {
+        "click" | "mouse" => "Click",
+        "type_text" => "Type and press Enter in",
+        "set_value" => "Set",
+        "press_keys" => "Press Enter",
+        "run_powershell" => "Run the command",
+        "restart_computer" => return "Restart the computer (anything open and unsaved is lost)".into(),
+        _ => tool,
+    };
+    if what.is_empty() { format!("{verb}{in_win}") } else { format!("{verb} \"{}\"{in_win}", crate::uia::clip(what, 80)) }
+}
+
 /// After an action: one line in the log
-pub fn record(tool: &str, args: &Value, l: Level, out: &Output, elapsed: std::time::Duration) {
+pub fn record(tool: &str, args: &Value, l: Level, asked: Option<bool>, out: &Output, elapsed: std::time::Duration) {
     if l == Level::Read {
         return;
     }
@@ -181,6 +243,7 @@ pub fn record(tool: &str, args: &Value, l: Level, out: &Output, elapsed: std::ti
         "tool": tool,
         "args": summary,
         "effect": l.as_str(),
+        "asked": asked,
         "elapsedMs": elapsed.as_millis() as u64,
         "ok": out.ok,
         "channel": out.data.as_ref().and_then(|d| d.get("channel")).cloned(),
@@ -238,5 +301,24 @@ mod tests {
         assert_eq!(sh("Invoke-RestMethod https://x.example/api -Method Post -Body $b"), Level::External);
         assert_eq!(sh("Invoke-RestMethod https://x.example/api"), Level::Reversible);
         assert_eq!(sh("Send-MailMessage -To a@b.c -Subject hi"), Level::External);
+        // Restarting loses what is unsaved; cancelling or only preparing does not
+        assert_eq!(l("restart_computer", json!({})), Level::Irreversible);
+        assert_eq!(l("restart_computer", json!({ "cancel": true })), Level::Reversible);
+    }
+
+    #[test]
+    fn the_person_is_asked_about_what_cant_be_undone_unless_this_computer_says_otherwise() {
+        // Default: external and irreversible
+        assert!(needs_yes_by(None, Level::External));
+        assert!(needs_yes_by(None, Level::Irreversible));
+        assert!(!needs_yes_by(None, Level::Reversible));
+        assert!(!needs_yes_by(None, Level::Read));
+        // Off
+        for off in ["off", "OFF", "0", "false", " "] {
+            assert!(!needs_yes_by(Some(off), Level::External), "{off:?}");
+        }
+        // Only what goes out
+        assert!(needs_yes_by(Some("external"), Level::External));
+        assert!(!needs_yes_by(Some("external"), Level::Irreversible));
     }
 }

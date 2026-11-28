@@ -12,6 +12,7 @@ import { z } from "zod";
 import { TechClient } from "./tech-client.ts";
 import { Runner, STEP_TOOLS } from "./run.ts";
 import type { AdminData, ProgramData, ToolName, ToolResult } from "../shared/protocol.ts";
+import { isMain } from "../shared/main.ts";
 
 /** GUI agents can inherit an older environment than the Windows user profile. */
 function resolveRelayToken(): string | undefined {
@@ -1051,7 +1052,7 @@ export function createLocalLink(): Link {
   return newLink(new TechClient(relay, process.env.TECH_NAME ?? "AI", relay ? resolveRelayToken() : undefined));
 }
 
-if (import.meta.main) {
+if (isMain(import.meta.url)) {
   const link = createLocalLink();
   const server = createAsctrlServer({ link });
   process.stdin.once("end", () => {

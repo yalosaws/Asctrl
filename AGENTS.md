@@ -7,7 +7,7 @@ Follow it top to bottom, doing **one** of 2a and 2b, never both. Each step ends 
 ## 0. Ask first
 
 - The driver works on the **interactive desktop of the signed-in user**. It cannot run in a service, an SSH session or a container. If you are not running on that user's desktop, say so and stop.
-- Starting the driver shows an orb on the user's screen. Connecting, and every desktop test suite, can move the mouse, type and open windows. **Ask the user before any of that**, and never run `npm test`, `npm run bench`, `npm run timing`, `npm run test:desktop` or `node test/<suite>.ts` without their go-ahead.
+- Starting the driver shows an orb on the user's screen. Connecting, and every desktop test suite, can move the mouse, type and open windows. Actions that can't be undone or that send something out wait for the user to click Allow on the orb (`ASCTRL_CONFIRM=off` on the driver turns that off). **Ask the user before any of that**, and never run `npm test`, `npm run bench`, `npm run timing`, `npm run test:desktop` or `node test/<suite>.ts` without their go-ahead.
 
 ## 1. Check the machine
 
@@ -15,7 +15,7 @@ Follow it top to bottom, doing **one** of 2a and 2b, never both. Each step ends 
 [Environment]::OSVersion.Version          # Windows 10 or 11, x64 (tested on Windows 11)
 ```
 
-The driver needs WebView2 (built into Windows 11; on Windows 10 install the Evergreen runtime). That is all a release package needs: it brings its own Node.js and an already built driver. Only building from source (2b) also needs Node.js 24.5 or newer (`node -v`), Rust (`cargo -V`) and the Visual Studio C++ build tools.
+The driver needs WebView2 (built into Windows 11; on Windows 10 install the Evergreen runtime). That is all a release package needs: it brings its own Node.js and an already built driver. Only building from source (2b) also needs Node.js 22.18 or newer (`node -v`; 24.5 or newer for `scripts\package.ps1`), Rust (`cargo -V`) and the Visual Studio C++ build tools.
 
 ## 2. Get Asctrl: 2a or 2b, not both
 
@@ -81,6 +81,6 @@ Controlling another PC needs a relay on a server you control, behind TLS, with t
 ## When something fails
 
 - `The driver app is not running and was not found`: the driver is not built (2b) or not at the expected path; set `ASCTRL_DRIVER_EXE`.
-- `node` older than 24.5: the controller runs TypeScript directly and needs Node 24.5+. Use a release package's `runtime\node.exe`, or install a newer Node.
+- `node` older than 22.18: the controller runs TypeScript directly and needs Node 22.18+ (24 recommended). Use a release package's `runtime\node.exe`, or install a newer Node.
 - Rust build fails with an out-of-memory style `rustc` error on a small machine: close other heavy programs and build again.
 - See [Troubleshooting](README.md#troubleshooting) in the README for the rest.

@@ -25,7 +25,7 @@ A local driver reads Windows UI Automation controls, browser content and screens
 - **Reliable targeting.** Steps name what they act on (`"Save"`, `"To"`), and the driver finds it through UI Automation, the page itself (Chrome DevTools Protocol or the extension), or OCR, and pages in its own browser can be worked even while another window covers them. Popups that turn up mid-plan are dismissed between steps, `expect` checks the outcome, and a failed step reports the window's controls so the agent can re-plan from there.
 - **Gets cheaper with use.** A program that worked is kept as a skill on that computer and runs again with new arguments, without planning it again.
 - **Small surface.** Five tools (`connect`, `query`, `act`, `exec`, `resume`) cover everything, so an agent spends few tokens learning them.
-- **Local first and visible.** By default the controller talks only to the driver on the same PC. An on-screen orb shows every session, an audit log records operations, and `ASCTRL_TOOLS_DENY` removes operations you don't want offered.
+- **Local first and visible.** By default the controller talks only to the driver on the same PC. An on-screen orb shows every session, actions that can't be undone or that send something out wait for a click at the PC, an audit log records operations, and `ASCTRL_TOOLS_DENY` removes operations you don't want offered.
 
 ## Contents
 
@@ -57,7 +57,7 @@ A local driver reads Windows UI Automation controls, browser content and screens
 ## Requirements
 
 - Windows x64 with an interactive, signed-in desktop and WebView2 (tested on Windows 11).
-- The portable package brings its own Node.js runtime. Running from source or hosting the relay needs Node.js 24.5 or newer.
+- The portable package brings its own Node.js runtime. Running the controller from source or hosting the relay needs Node.js 22.18 or newer (24 recommended); building the release needs 24.5 or newer.
 
 ## Quick start
 
@@ -178,9 +178,9 @@ By default a plan moves on as soon as the screen reacts. Add an explicit postcon
 
 ## Remote access (self-hosted)
 
-Remote control is off until you configure a relay on both ends. Use a server and DNS name you control. Extract `asctrl-0.2.0-server.tar.gz`, run `npm ci --omit=dev` with Node.js 24.5 or newer, and start the services from that folder. The examples use POSIX shell syntax and separate terminals or service units for the long-running processes.
+Remote control is off until you configure a relay on both ends. Use a server and DNS name you control. Extract `asctrl-0.2.0-server.tar.gz`, run `npm ci --omit=dev` with Node.js 22.18 or newer, and start the services from that folder. The examples use POSIX shell syntax and separate terminals or service units for the long-running processes.
 
-1. **Start the relay.** Choose a random shared secret and supply it through your service environment. `PORT` defaults to `8787` and `RELAY_HOST` to `127.0.0.1`.
+1. **Start the relay.** Choose a random shared secret and supply it through your service environment; the relay refuses to start without `RELAY_TOKEN` (set `RELAY_ALLOW_NO_TOKEN=1` only on a closed test network). `PORT` defaults to `8787` and `RELAY_HOST` to `127.0.0.1`.
 
    ```sh
    export RELAY_TOKEN="$(node -p "require('node:crypto').randomBytes(32).toString('hex')")"
@@ -229,10 +229,15 @@ Point the agent at the Streamable HTTP MCP URL `https://access.example.com/mcp`.
 ## Security and privacy
 
 - **A controller acts with the Windows rights of the driver's user**, including shell and file access, and so can do whatever that account can do through its applications. Treat pairing codes, relay tokens and connector keys as credentials. The relay forwards control traffic, so its operator must be trusted.
-- **The user on the controlled PC stays in charge.** The orb shows the session; click it and choose **End session** to disconnect a controller. Ending a remote session rotates its code. Hold left Alt and right Alt together to quit the driver. Windows elevation (UAC) prompts are left to the user: the driver works on the interactive desktop and cannot click the secure desktop or the lock screen.
-- **Audit log.** The driver records operation metadata in `%LOCALAPPDATA%\Asctrl\actions.log`.
+- **The user on the controlled PC stays in charge.** The orb shows the session; click it and choose **End session** to disconnect a controller. Ending a remote session rotates its code, and a code nobody has used for 10 minutes is replaced (`ASCTRL_CODE_TTL_MIN` on the driver; `0` keeps it). Hold left Alt and right Alt together to quit the driver. Windows elevation (UAC) prompts are left to the user: the driver works on the interactive desktop and cannot click the secure desktop or the lock screen.
+- **Risky actions wait for a yes.** An action that can't be undone (delete, uninstall, a destructive shell command, a restart) or that sends something out (send, submit, pay, Enter in a chat) waits for the person at the PC to click **Allow** on the orb; no answer in 2 minutes, or **Deny**, means it is not done, and the agent is told so. This holds inside plans and programs too. `ASCTRL_CONFIRM` on the driver sets which levels ask: `external,irreversible` (default), `external`, or `off` for unattended use.
+- **Audit log.** The driver records operation metadata in `%LOCALAPPDATA%\Asctrl\actions.log`, including whether the person was asked and what they answered.
 - **Limit the tool surface.** `ASCTRL_TOOLS_DENY` takes comma-separated operation names. On the controller it hides them from discovery; on the driver it rejects those native operations, including calls from inside programs.
-- **Optional decision model.** When a step's text matches several controls or none, a decision model may choose. It runs only if you set `NACE_API_KEY`, and then it sends candidate controls or window text to Nace at `https://console.nace.ai/v1/systemone`. Without the key nothing leaves the machine for this, and local control and ordinary desktop operations work as usual.
+- **Optional decision model.** When a step's text matches several controls or none, a decision model may choose, and only when it is sure. It runs only if you set one up on the controller:
+  - `NACE_API_KEY`: sends candidate controls or window text to Nace at `https://console.nace.ai/v1/systemone`.
+  - Any OpenAI-compatible endpoint, such as Ollama, vLLM or llama.cpp on your own machine: `ASCTRL_DECISION_BASE_URL` (for example `http://127.0.0.1:11434/v1`), `ASCTRL_DECISION_MODEL`, and `ASCTRL_DECISION_API_KEY` if it needs one. Its confidence comes from the answer's logprobs; an endpoint without them is asked to rate itself, and that rating counts for less. Small models judge less reliably than a dedicated one.
+
+  Without either, nothing leaves the machine for this, and local control and ordinary desktop operations work as usual.
 - **What affects targeting.** The default screen capture shows the foreground composition; a window-targeted capture can use Windows Graphics Capture to read a covered window. OCR, display scaling and the accessibility information an application exposes affect how well controls are found.
 
 ## Troubleshooting

@@ -42,7 +42,7 @@ export class Suite {
   readonly localFile: string;
   readonly skillsFile: string;
   failures = 0;
-  private readonly agent?: ChildProcess;
+  readonly agent?: ChildProcess;
   private readonly bench?: ChildProcess;
   private readonly cleanups: (() => unknown)[] = [];
 

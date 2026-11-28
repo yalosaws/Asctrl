@@ -10,7 +10,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=24.5.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "relay": "node src/relay/server.ts",

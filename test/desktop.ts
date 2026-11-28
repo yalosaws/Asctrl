@@ -7,7 +7,7 @@ import path from "node:path";
 import { driverExecutable } from "./fixtures.ts";
 
 const suites = ["selfhost", "e2e", "bench", "timing", "windows", "page", "programs", "skills", "presence",
-  "tools", "log", "run", "electron", "ext", "native"];
+  "tools", "log", "confirm", "run", "electron", "ext", "native"];
 const selected = process.argv.length > 2 ? process.argv.slice(2) : suites;
 if (selected.some((name) => !suites.includes(name))) throw new Error("Unknown suite. Available: " + suites.join(", "));
 const root = path.resolve(import.meta.dirname, "..");

@@ -68,7 +68,16 @@ struct AgentState {
     /// Latest status, replayed to the UI when it first loads
     status: Mutex<Value>,
     ctx: std::sync::Arc<tools::Ctx>,
+    /// The question on the overlay (an action that can't be undone or sends something out), if one is up
+    question: Mutex<Option<Value>>,
+    /// Where the person's answer to it goes; dropped (a no) when the session ends first
+    answer: Mutex<Option<tokio::sync::oneshot::Sender<bool>>>,
+    /// One question at a time: actions asked about together wait their turn
+    asking: tokio::sync::Mutex<()>,
 }
+
+/// How long a question waits for the person; no answer is a no
+const CONSENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 fn arg(name: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
@@ -160,8 +169,36 @@ async fn detach(app: &AppHandle, via: Via) {
     }
     // Nothing it pressed stays held down: a button left down turns the person's mouse into a drag
     crate::input::release_all();
+    // A question from the controller that just left can no longer be answered: it counts as a no
+    st.answer.lock().unwrap().take();
+    if st.question.lock().unwrap().take().is_some() {
+        let _ = app.emit("ask", Value::Null);
+    }
     publish(app);
     st.ctx.reset().await;
+}
+
+/// Ask the person at the computer whether the AI may do `what` (`level`: irreversible or external), on the
+/// overlay. No answer within CONSENT_TIMEOUT, or the session ending first, is a no.
+pub async fn confirm_act(what: &str, level: &str) -> bool {
+    let Some(app) = APP.get() else { return false };
+    let st = app.state::<AgentState>();
+    let _turn = st.asking.lock().await;
+    if st.controller.lock().unwrap().is_none() {
+        return false;
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
+    let q = json!({ "techName": controller_name(), "what": what, "level": level, "timeoutSec": CONSENT_TIMEOUT.as_secs() });
+    *st.answer.lock().unwrap() = Some(tx);
+    *st.question.lock().unwrap() = Some(q.clone());
+    bring_to_front(app);
+    let _ = app.emit("ask", q);
+    let allow = matches!(tokio::time::timeout(CONSENT_TIMEOUT, rx).await, Ok(Ok(true)));
+    st.answer.lock().unwrap().take();
+    if st.question.lock().unwrap().take().is_some() {
+        let _ = app.emit("ask", Value::Null);
+    }
+    allow
 }
 
 /// The app, for the action log
@@ -177,6 +214,20 @@ pub fn controller_name() -> String {
 #[tauri::command]
 fn get_status(st: State<AgentState>) -> Value {
     st.status.lock().unwrap().clone()
+}
+
+/// The question on the overlay, for a UI that loads while one is up
+#[tauri::command]
+fn get_question(st: State<AgentState>) -> Value {
+    st.question.lock().unwrap().clone().unwrap_or(Value::Null)
+}
+
+/// The person answered the question on the overlay
+#[tauri::command]
+fn respond(st: State<AgentState>, allow: bool) {
+    if let Some(tx) = st.answer.lock().unwrap().take() {
+        let _ = tx.send(allow);
+    }
 }
 
 #[tauri::command]
@@ -224,6 +275,8 @@ pub fn run() {
         .manage(overlay::Overlay::default())
         .invoke_handler(tauri::generate_handler![
             get_status,
+            get_question,
+            respond,
             is_admin,
             disconnect,
             quit,
@@ -239,6 +292,7 @@ pub fn run() {
             overlay::setup(app.handle());
             fx::init(app.handle().clone());
             tauri::async_runtime::spawn(link::relay_loop(app.handle().clone()));
+            tauri::async_runtime::spawn(link::expire_codes(app.handle().clone()));
             tauri::async_runtime::spawn(link::local_server(app.handle().clone()));
             // The person's own browsers, through Asctrl's extension
             tauri::async_runtime::spawn(browser_ext::serve());

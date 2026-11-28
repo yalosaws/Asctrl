@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -8,7 +9,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { WebSocketServer } from "ws";
 import { AuthStore } from "../src/console/auth.ts";
-import { Runner, normalizeStep, translate, validate } from "../src/console/run.ts";
+import { OpenAIDecider, Runner, normalizeStep, translate, validate } from "../src/console/run.ts";
 import { TechClient } from "../src/console/tech-client.ts";
 
 test("remote access requires an explicitly configured relay", async () => {
@@ -187,6 +188,7 @@ test("a plan runs as a program: its steps reported, a stuck step put right by th
 
 test("a check the runner can't judge stops the plan and its program", async () => {
   process.env.NACE_API_KEY = "";
+  process.env.ASCTRL_DECISION_BASE_URL = "";
   const calls: string[] = [];
   const client = new TechClient("ws://127.0.0.1:1");
   client.call = async (tool, args = {}) => {
@@ -198,4 +200,52 @@ test("a check the runner can't judge stops the plan and its program", async () =
   assert.equal(r.ok, false);
   assert.match(r.text, /✗ check "the email was sent": no decision model is set up/);
   assert.ok(calls.includes("resume:stop"), calls.join(", "));
+});
+
+test("an OpenAI-compatible decision model reads its confidence from logprobs, or discounts a self-rated one", async () => {
+  // A fake endpoint: the first answer token's top logprobs, or, for a model without them, JSON with a confidence
+  let logprobs = true;
+  const asked: { auth?: string; body: { model: string; logprobs?: boolean; messages: { content: string }[] } }[] = [];
+  const top = (pairs: [string, number][]) => ({ content: [{ token: pairs[0][0], top_logprobs: pairs.map(([token, p]) => ({ token, logprob: Math.log(p) })) }] });
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const c of req) raw += c;
+    const body = JSON.parse(raw);
+    asked.push({ auth: req.headers.authorization, body });
+    const yesNo = body.messages[0].content.includes("yes or no") && body.logprobs;
+    const choice = body.logprobs && logprobs
+      ? { message: { content: yesNo ? "yes" : "B" }, logprobs: yesNo ? top([["yes", 0.9], ["no", 0.05], ["Yes", 0.03]]) : top([["B", 0.8], [" A", 0.15], ["C", 0.05]]) }
+      : body.logprobs
+        ? { message: { content: "B" }, logprobs: null }
+        : { message: { content: '{"answer": "B", "confidence": 0.9}' } };
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ choices: [choice], usage: { prompt_tokens: 42 } }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const { port } = server.address() as { port: number };
+    const d = new OpenAIDecider(`http://127.0.0.1:${port}/v1/`, "small-model", "k");
+    const options = { e3: 'Button "Save"', e7: 'Button "Save as"', none: "None of these" };
+
+    const picked = await d.choose("Window: Notepad.", "Which control is meant?", options);
+    assert.equal(picked.a.choice, "e7");
+    assert.ok(Math.abs(picked.a.confidence - 0.8) < 1e-9);
+    assert.ok(Math.abs((picked.a.probabilities?.e3 ?? 0) - 0.15) < 1e-9);
+    assert.match(asked[0].body.messages[1].content, /A\. Button "Save"\nB\. Button "Save as"\nC\. None of these/);
+    assert.equal(asked[0].body.model, "small-model");
+    assert.equal(asked[0].auth, "Bearer k");
+
+    const held = await d.yes("Window: Mail.", "The email was sent.");
+    assert.ok(Math.abs(held.p - 0.93 / 0.98) < 1e-9);
+
+    // No logprobs: asked again for a self-rating, which counts for less
+    logprobs = false;
+    const rated = await d.choose("Window: Notepad.", "Which control is meant?", options);
+    assert.equal(rated.a.choice, "e7");
+    assert.ok(Math.abs(rated.a.confidence - 0.9 * OpenAIDecider.SELF_RATED) < 1e-9);
+    assert.equal(rated.tokens, 84);
+  } finally {
+    server.close();
+  }
 });

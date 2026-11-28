@@ -3,6 +3,10 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+// The suites run unattended: a driver they start does what can't be undone without asking the person at the
+// computer (a suite that checks the question sets ASCTRL_CONFIRM itself)
+process.env.ASCTRL_CONFIRM ??= "off";
+
 // A live runner cleans up its own fixtures. The journal is for interrupted runs.
 export const driverExecutable = (root: string) => process.env.ASCTRL_TEST_DRIVER ?? path.join(root, "agent-app/src-tauri/target/release/asctrl-agent.exe");
 

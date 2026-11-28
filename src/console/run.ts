@@ -268,25 +268,143 @@ const norm = (s: string) => s.toLowerCase().replace(/[\s\u200b-\u200f\u202a-\u20
 // ---------- Drex
 
 interface DrexAnswer { choice: string; confidence: number; probabilities?: Record<string, number> }
+
+/** An OpenAI-compatible chat endpoint as the decision model (Ollama, vLLM, llama.cpp, a hosted API): set by
+ *  ASCTRL_DECISION_BASE_URL and ASCTRL_DECISION_MODEL, with ASCTRL_DECISION_API_KEY when it needs one. Its
+ *  confidence comes from the answer token's logprobs; an endpoint that gives none is asked to rate itself, and
+ *  that rating counts for less, since a model's word about its own certainty is weaker evidence. */
+export class OpenAIDecider {
+  /** How much a self-rated confidence counts, against one read from logprobs */
+  static SELF_RATED = 0.85;
+  readonly baseUrl: string;
+  readonly model: string;
+  private key?: string;
+  private timeoutMs: number;
+  constructor(baseUrl: string, model: string, key?: string, timeoutMs = 15_000) {
+    this.baseUrl = baseUrl;
+    this.model = model;
+    this.key = key;
+    this.timeoutMs = timeoutMs;
+  }
+
+  private async complete(messages: { role: string; content: string }[], maxTokens: number, logprobs: boolean) {
+    const r = await fetch(`${this.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
+      method: "POST",
+      signal: AbortSignal.timeout(this.timeoutMs),
+      headers: { "Content-Type": "application/json", ...(this.key ? { Authorization: `Bearer ${this.key}` } : {}) },
+      body: JSON.stringify({ model: this.model, messages, temperature: 0, max_tokens: maxTokens, ...(logprobs ? { logprobs: true, top_logprobs: 20 } : {}) }),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`decision model ${r.status}: ${text.slice(0, 200)}`);
+    const body = JSON.parse(text) as {
+      choices?: { message?: { content?: string }; logprobs?: { content?: { token: string; top_logprobs?: { token: string; logprob: number }[] }[] } | null }[];
+      usage?: { prompt_tokens?: number };
+    };
+    const c = body.choices?.[0];
+    return { content: c?.message?.content?.trim() ?? "", top: c?.logprobs?.content?.[0]?.top_logprobs, tokens: body.usage?.prompt_tokens ?? 0 };
+  }
+
+  /** Probabilities of the given one-token answers, from the first answer token's top logprobs, or null if the
+   *  endpoint gave none */
+  private static spread(top: { token: string; logprob: number }[] | undefined, answers: string[]): Record<string, number> | null {
+    if (!top?.length) return null;
+    const mass: Record<string, number> = Object.fromEntries(answers.map((a) => [a, 0]));
+    for (const t of top) {
+      const a = answers.find((x) => x.toLowerCase() === t.token.trim().toLowerCase());
+      if (a) mass[a] += Math.exp(t.logprob);
+    }
+    // Most of the first token's probability must be on the answers: else the model was starting a sentence, and
+    // scaling a sliver up would make it look sure
+    const sum = Object.values(mass).reduce((s, v) => s + v, 0);
+    if (sum < 0.5) return null;
+    return Object.fromEntries(Object.entries(mass).map(([k, v]) => [k, v / sum]));
+  }
+
+  async yes(state: string, claim: string): Promise<{ p: number; tokens: number }> {
+    const ask = `${state}\n\nClaim: ${claim}\nDoes the claim hold?`;
+    const r = await this.complete(
+      [
+        { role: "system", content: "You judge whether a claim holds for a computer screen described as text. Answer with one word: yes or no." },
+        { role: "user", content: ask },
+      ],
+      2,
+      true,
+    );
+    const probs = OpenAIDecider.spread(r.top, ["yes", "no"]);
+    if (probs) return { p: probs.yes, tokens: r.tokens };
+    const s = await this.selfRated(ask, "yes or no", ["yes", "no"]);
+    return { p: s.choice === "yes" ? s.confidence : 1 - s.confidence, tokens: r.tokens + s.tokens };
+  }
+
+  async choose(state: string, question: string, options: Record<string, string>): Promise<{ a: DrexAnswer; tokens: number }> {
+    // Each option gets a letter, one token for nearly every tokenizer; the caller's keys ("e12", "wait") are not
+    const keys = Object.keys(options).slice(0, 26);
+    const letters = keys.map((_, i) => String.fromCharCode(65 + i));
+    const ask = `${state}\n\n${question}\nOptions:\n${keys.map((k, i) => `${letters[i]}. ${options[k]}`).join("\n")}`;
+    const r = await this.complete(
+      [
+        { role: "system", content: "You choose among options for a step on a computer screen described as text. Answer with the letter of one option and nothing else." },
+        { role: "user", content: ask },
+      ],
+      2,
+      true,
+    );
+    const byLetter = OpenAIDecider.spread(r.top, letters);
+    if (byLetter) {
+      const probabilities = Object.fromEntries(keys.map((k, i) => [k, byLetter[letters[i]]]));
+      const best = keys.reduce((a, b) => (probabilities[b] > probabilities[a] ? b : a));
+      return { a: { choice: best, confidence: probabilities[best], probabilities }, tokens: r.tokens };
+    }
+    const s = await this.selfRated(ask, `one of the letters ${letters.join(", ")}`, letters);
+    const choice = keys[letters.indexOf(s.choice)];
+    return { a: { choice, confidence: s.confidence, probabilities: { [choice]: s.confidence } }, tokens: r.tokens + s.tokens };
+  }
+
+  /** For an endpoint without logprobs: the answer and how sure the model says it is, discounted */
+  private async selfRated(ask: string, answerAs: string, answers: string[]) {
+    const r = await this.complete(
+      [
+        { role: "system", content: `Reply with JSON only: {"answer": ${answerAs}, "confidence": a number from 0 to 1 for how likely your answer is right}.` },
+        { role: "user", content: ask },
+      ],
+      40,
+      false,
+    );
+    const m = /\{[\s\S]*\}/.exec(r.content);
+    const j = m ? (JSON.parse(m[0]) as { answer?: unknown; confidence?: unknown }) : {};
+    const choice = answers.find((a) => a.toLowerCase() === String(j.answer ?? "").trim().toLowerCase());
+    if (!choice) throw new Error(`decision model gave no usable answer: ${r.content.slice(0, 120)}`);
+    const said = Math.min(1, Math.max(0, Number(j.confidence) || 0));
+    return { choice, confidence: said * OpenAIDecider.SELF_RATED, tokens: r.tokens };
+  }
+}
+
 class Drex {
   private key?: string;
   private model = process.env.DREX_MODEL ?? "drex-max-v1.1";
+  /** Set when the decision model is an OpenAI-compatible endpoint instead of Nace */
+  private openai?: OpenAIDecider;
   private cache = new Map<string, string>();
   private cacheFile = process.env.ASCTRL_DREX_CACHE ?? path.join(os.homedir(), ".asctrl", "drex-cache.json");
   private loaded = false;
 
   constructor() {
-    if (!process.env.NACE_API_KEY) {
+    if (!process.env.NACE_API_KEY && !process.env.ASCTRL_DECISION_BASE_URL) {
       try {
         const envFile = path.resolve(import.meta.dirname, "../../.env");
         if (existsSync(envFile)) process.loadEnvFile(envFile);
       } catch {}
     }
-    this.key = process.env.NACE_API_KEY;
+    const base = process.env.ASCTRL_DECISION_BASE_URL?.trim();
+    const model = process.env.ASCTRL_DECISION_MODEL?.trim();
+    if (base && model) {
+      const sec = Number(process.env.ASCTRL_DECISION_TIMEOUT_SEC);
+      this.openai = new OpenAIDecider(base, model, process.env.ASCTRL_DECISION_API_KEY?.trim() || undefined, sec > 0 ? sec * 1000 : undefined);
+    } else this.key = process.env.NACE_API_KEY;
   }
 
   get ready() {
-    return !!this.key;
+    return !!this.key || !!this.openai;
   }
 
   private async load() {
@@ -325,6 +443,7 @@ class Drex {
   /** The probability that a yes/no claim holds */
   async yes(state: string, claim: string): Promise<{ p: number; tokens: number; ms: number }> {
     const t = performance.now();
+    if (this.openai) return { ...(await this.openai.yes(state, claim)), ms: performance.now() - t };
     const r = await fetch("https://console.nace.ai/v1/systemone", {
       method: "POST",
       signal: AbortSignal.timeout(8000),
@@ -338,6 +457,7 @@ class Drex {
 
   async choose(state: string, question: string, options: Record<string, string>): Promise<{ a: DrexAnswer; tokens: number; ms: number }> {
     const t = performance.now();
+    if (this.openai) return { ...(await this.openai.choose(state, question, options)), ms: performance.now() - t };
     const ctl = AbortSignal.timeout(8000);
     const r = await fetch("https://console.nace.ai/v1/systemone", {
       method: "POST",
@@ -796,7 +916,7 @@ export class Runner {
       const list = cands.slice(0, 8).map((c) => `   [${c.ref}] ${c.label}`).join("\n");
       if (!ref) {
         if (!this.drex.ready) {
-          said(it, `✗ ${what}: ${why}, and no decision model is set up (NACE_API_KEY):\n${list}`);
+          said(it, `✗ ${what}: ${why}, and no decision model is set up (NACE_API_KEY, or ASCTRL_DECISION_BASE_URL and ASCTRL_DECISION_MODEL):\n${list}`);
           return false;
         }
         // Besides the controls: what else can be true of this screen (the harness of the model's makers offers the
@@ -891,7 +1011,7 @@ export class Runner {
   private async checkStep(job: Job, it: Item, claim: string, window: string | number | undefined, timeoutSec: number, said: (it: Item, line: string) => void): Promise<boolean> {
     const what = `check "${claim}"`;
     if (!this.drex.ready) {
-      said(it, `✗ ${what}: no decision model is set up (NACE_API_KEY)`);
+      said(it, `✗ ${what}: no decision model is set up (NACE_API_KEY, or ASCTRL_DECISION_BASE_URL and ASCTRL_DECISION_MODEL)`);
       return false;
     }
     const until = performance.now() + timeoutSec * 1000;

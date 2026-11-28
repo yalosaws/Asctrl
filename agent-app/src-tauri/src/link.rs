@@ -181,6 +181,39 @@ pub async fn relay_loop(app: AppHandle) {
     }
 }
 
+/// How long a code shown on screen stays good while nobody is connected (`ASCTRL_CODE_TTL_MIN`, minutes; 0: for
+/// as long as the driver runs). A code read aloud or left on a screen can't be used later by whoever saw it.
+fn code_ttl() -> Option<Duration> {
+    let min = std::env::var("ASCTRL_CODE_TTL_MIN").ok().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(10.0);
+    (min > 0.0).then(|| Duration::from_secs_f64(min * 60.0))
+}
+
+/// Give the relay a new code once the one on screen has waited `code_ttl` with nobody connected. A session
+/// holds its code; the wait starts again when the session ends or the code changes for another reason.
+pub async fn expire_codes(app: AppHandle) {
+    let Some(ttl) = code_ttl() else { return };
+    let st = app.state::<AgentState>();
+    let mut seen = String::new();
+    let mut since = std::time::Instant::now();
+    loop {
+        tokio::time::sleep(Duration::from_secs(15).min(ttl)).await;
+        let code = st.code.lock().unwrap().clone();
+        let waiting = matches!(*st.relay.lock().unwrap(), RelayState::Ready) && st.controller.lock().unwrap().is_none();
+        if code != seen || !waiting {
+            seen = code;
+            since = std::time::Instant::now();
+            continue;
+        }
+        if since.elapsed() >= ttl {
+            *st.code.lock().unwrap() = random_code();
+            st.fixed_code.store(false, std::sync::atomic::Ordering::SeqCst);
+            crate::note_exit(&format!("code renewed: nobody connected for {} min", ttl.as_secs() / 60));
+            // The relay link starts over and registers the new code
+            st.kick_relay.notify_one();
+        }
+    }
+}
+
 fn set_relay(app: &AppHandle, s: RelayState) {
     *app.state::<AgentState>().relay.lock().unwrap() = s;
     publish(app);

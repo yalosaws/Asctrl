@@ -1,4 +1,4 @@
-// The action log, on a real desktop: nothing waits for the person at the computer, and every action is logged.
+// The action log, on a real desktop, with asking turned off (ASCTRL_CONFIRM=off, as the suites run): nothing waits, and every action is logged.
 // Usage: node test/log.ts   (opens the bench window ~30 s)
 //
 // 1. "Submit" sends something out: it is done at once, with no question.

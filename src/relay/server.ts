@@ -1,9 +1,10 @@
 // Relay server: the agent and the technician both connect out to it; it pairs them by code and forwards messages unchanged.
-// Usage: node src/relay/server.ts   (PORT and RELAY_TOKEN env vars are optional)
+// Usage: RELAY_TOKEN=<secret> node src/relay/server.ts   (PORT and RELAY_HOST are optional; RELAY_ALLOW_NO_TOKEN=1 runs without a token)
 
 import { timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { parse, type Message } from "../shared/protocol.ts";
+import { isMain } from "../shared/main.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 /** When set, technicians must present the same token to connect (stops strangers guessing codes) */
@@ -200,4 +201,15 @@ function log(s: string) {
   console.log(`[relay ${new Date().toLocaleTimeString()}] ${s}`);
 }
 
-if (import.meta.main) startRelay();
+if (isMain(import.meta.url)) {
+  // A relay without a token leaves only the six digits and the rate limit between a stranger and a PC
+  if (!RELAY_TOKEN && process.env.RELAY_ALLOW_NO_TOKEN !== "1") {
+    console.error(
+      "RELAY_TOKEN is not set. Set it to a long random secret (the same on every controller), for example\n" +
+        "  RELAY_TOKEN=\"$(node -p \"require('node:crypto').randomBytes(32).toString('hex')\")\"\n" +
+        "To run without one anyway (a closed test network), set RELAY_ALLOW_NO_TOKEN=1.",
+    );
+    process.exit(1);
+  }
+  startRelay();
+}

@@ -584,14 +584,21 @@ fn run_tool<'a>(ctx: &'a Ctx, tool: &'a str, args: &'a Value) -> BoxedRun<'a> {
         if program_expired() { return fail("The program timed out"); }
         if tool_disabled(tool) { return fail(format!("Tool disabled on this driver: {tool}")); }
         let started = std::time::Instant::now();
-        let (level, _) = crate::safety::level(tool, args);
+        let (level, what) = crate::safety::level(tool, args);
+        // What can't be undone or goes out waits for the person's yes (ASCTRL_CONFIRM on this computer)
+        let (asked, refused) = crate::safety::gate(tool, args, level, &what).await;
+        if let Some(out) = refused {
+            crate::safety::record(tool, args, level, asked, &out, started.elapsed());
+            return out;
+        }
+        if session_over() { return fail(SESSION_OVER); }
         let mut out = match watch_arg(ctx, args) {
             Err(e) => fail(e),
             Ok(Some(area)) => WATCH.scope(area, dispatch(ctx, tool, args)).await,
             Ok(None) => dispatch(ctx, tool, args).await,
         };
         note_yield(&mut out, tool, args);
-        crate::safety::record(tool, args, level, &out, started.elapsed());
+        crate::safety::record(tool, args, level, asked, &out, started.elapsed());
         out
     })
 }
