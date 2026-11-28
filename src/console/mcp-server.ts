@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // MCP server: gives an AI (Claude Code, Claude desktop, any MCP client) eyes and hands on a computer through
 // the Asctrl driver — this computer directly, or a remote one through the relay with a 6-digit code.
 // Usage: configure `node src/console/mcp-server.ts` in your MCP client; RELAY_URL / RELAY_TOKEN / TECH_NAME env vars are optional.

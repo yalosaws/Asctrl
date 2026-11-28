@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { WebSocketServer } from "ws";
-import { AuthStore } from "../src/console/auth.ts";
+import { AuthStore, fileLock } from "../src/console/auth.ts";
 import { OpenAIDecider, Runner, normalizeStep, translate, validate } from "../src/console/run.ts";
 import { TechClient } from "../src/console/tech-client.ts";
 
@@ -87,6 +87,39 @@ test("independent writers preserve other keys and revocations", async () => {
     assert.equal(store.listKeys().length, 40);
     assert.equal(store.keyByValue(old.key), undefined);
     assert.throws(() => store.issueTokens(old.id, "fixture", []));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("without node:sqlite, a lock file keeps writers apart and is taken over from one that died", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "asctrl-auth-lock-"));
+  try {
+    const lock = path.join(dir, "auth.json.lock");
+    // Held by a living process: the next writer waits, then gives up
+    const unlock = fileLock(lock);
+    assert.throws(() => fileLock(lock, 100), /being changed by process/);
+    unlock();
+    // Left behind by a process that has gone: taken over
+    const gone = spawn(process.execPath, ["-e", ""]);
+    await once(gone, "exit");
+    writeFileSync(lock, String(gone.pid));
+    fileLock(lock, 100)();
+    // Writers in four processes, each reading and writing back a count: none is lost
+    const count = path.join(dir, "count");
+    writeFileSync(count, "0");
+    const worker = [
+      'const { fileLock } = await import(process.argv[1]);',
+      'const { readFileSync, writeFileSync } = await import("node:fs");',
+      'for (let i = 0; i < 25; i++) {',
+      '  const unlock = fileLock(process.argv[2], 20000);',
+      '  writeFileSync(process.argv[3], String(Number(readFileSync(process.argv[3], "utf8")) + 1));',
+      '  unlock();',
+      '}',
+    ].join("\n");
+    const auth = new URL("../src/console/auth.ts", import.meta.url).href;
+    await Promise.all([1, 2, 3, 4].map(() => promisify(execFile)(process.execPath, ["--input-type=module", "-e", worker, auth, lock, count])));
+    assert.equal(readFileSync(count, "utf8"), "100");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

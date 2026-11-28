@@ -24,8 +24,21 @@ try {
     $release = if ($env:CARGO_TARGET_DIR) { Join-Path $env:CARGO_TARGET_DIR 'release' } else { Join-Path $root 'agent-app/src-tauri/target/release' }
     $installer = Get-Item (Join-Path $release "bundle/nsis/Asctrl_${version}_x64-setup.exe")
     $driver = Get-Item (Join-Path $release 'asctrl-agent.exe')
-    $files = 'package.json','package-lock.json','README.md','README.zh-CN.md','LICENSE','src','browser-extension'
-    foreach ($file in $files) { Copy-Item -LiteralPath (Join-Path $root $file) -Destination $stage -Recurse }
+    # The controller and relay as JavaScript too (dist/), for Node versions that can't run the TypeScript source
+    Push-Location $root
+    try {
+        & npm.cmd run build
+        if ($LASTEXITCODE) { throw 'Controller build failed' }
+    } finally { Pop-Location }
+    $files = 'package.json','package-lock.json','README.md','README.zh-CN.md','LICENSE','src','browser-extension','dist'
+    foreach ($file in $files) {
+        if ($file -eq 'dist') {
+            $built = New-Item -ItemType Directory -Path (Join-Path $stage 'dist')
+            foreach ($part in 'console','relay','shared') { Copy-Item -LiteralPath (Join-Path $root ('dist/' + $part)) -Destination $built.FullName -Recurse }
+        } else {
+            Copy-Item -LiteralPath (Join-Path $root $file) -Destination $stage -Recurse
+        }
+    }
     $docs = New-Item -ItemType Directory -Path (Join-Path $stage 'docs')
     foreach ($doc in @('benchmarks.md')) {
         Copy-Item -LiteralPath (Join-Path $root ('docs/' + $doc)) -Destination $docs.FullName
@@ -34,8 +47,8 @@ try {
     $iconTarget = New-Item -ItemType Directory -Path (Join-Path $stage 'agent-app/src-tauri') -Force
     Copy-Item -LiteralPath (Join-Path $root 'agent-app/src-tauri/icons') -Destination $iconTarget.FullName -Recurse
     $artifacts = New-Item -ItemType Directory -Path (Join-Path $stage 'artifacts')
-    $sourceFiles = $files + @(
-        '.gitignore','.mcp.json','tsconfig.json','docs/benchmarks.md','docs/images',
+    $sourceFiles = ($files | Where-Object { $_ -ne 'dist' }) + @(
+        '.gitignore','.mcp.json','tsconfig.json','tsconfig.build.json','docs/benchmarks.md','docs/images',
         'scripts/package.ps1','scripts/driver-notices.mjs','scripts/notices',
         'agent-app/.gitignore','agent-app/package.json','agent-app/package-lock.json','agent-app/tsconfig.json',
         'agent-app/index.html','agent-app/vite.config.ts','agent-app/scripts','agent-app/src',
@@ -45,7 +58,7 @@ try {
         'test/p0','test/fx','test/web'
     )
     $sourceFiles += Get-ChildItem -LiteralPath (Join-Path $root 'test') -File |
-        Where-Object { $_.Extension -in '.ts','.ps1' } | Sort-Object Name | ForEach-Object { 'test/' + $_.Name }
+        Where-Object { $_.Extension -in '.ts','.mjs','.ps1' } | Sort-Object Name | ForEach-Object { 'test/' + $_.Name }
     & tar.exe -acf (Join-Path $artifacts.FullName "asctrl-$version-source.zip") -C $root @sourceFiles
     if ($LASTEXITCODE) { throw 'Source archive failed' }
     $serverArchive = Join-Path $artifacts.FullName "asctrl-$version-server.tar.gz"

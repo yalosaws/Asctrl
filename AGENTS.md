@@ -81,6 +81,6 @@ Controlling another PC needs a relay on a server you control, behind TLS, with t
 ## When something fails
 
 - `The driver app is not running and was not found`: the driver is not built (2b) or not at the expected path; set `ASCTRL_DRIVER_EXE`.
-- `node` older than 22.18: the controller runs TypeScript directly and needs Node 22.18+ (24 recommended). Use a release package's `runtime\node.exe`, or install a newer Node.
+- `node` older than 22.18: the controller runs TypeScript directly and needs Node 22.18+ (24 recommended). Use a release package's `runtime\node.exe`, install a newer Node, or run `npm run build` and use the same paths under `dist\` with `.js` (Node 20.12+).
 - Rust build fails with an out-of-memory style `rustc` error on a small machine: close other heavy programs and build again.
 - See [Troubleshooting](README.md#troubleshooting) in the README for the rest.

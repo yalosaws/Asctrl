@@ -57,7 +57,7 @@ A local driver reads Windows UI Automation controls, browser content and screens
 ## Requirements
 
 - Windows x64 with an interactive, signed-in desktop and WebView2 (tested on Windows 11).
-- The portable package brings its own Node.js runtime. Running the controller from source or hosting the relay needs Node.js 22.18 or newer (24 recommended); building the release needs 24.5 or newer.
+- The portable package brings its own Node.js runtime. The TypeScript source runs directly on Node.js 22.18 or newer (24 recommended). The built JavaScript in `dist/`, which the server archive carries and `npm run build` writes, runs on Node.js 20.12 or newer, for a relay or HTTP connector on a host that keeps an older LTS. Building the release needs 24.5 or newer.
 
 ## Quick start
 
@@ -85,7 +85,7 @@ A local driver reads Windows UI Automation controls, browser content and screens
 | --- | --- |
 | `asctrl-0.2.0-windows-x64.zip` | Portable package: driver, Node runtime, controller and its dependencies, browser extension, notices. Start here. |
 | `Asctrl_0.2.0_x64-setup.exe` | Driver-only installer. Unsigned, so Windows may show a publisher warning. |
-| `asctrl-0.2.0-server.tar.gz` | Controller, relay and HTTP connector for your own server. |
+| `asctrl-0.2.0-server.tar.gz` | Controller, relay and HTTP connector for your own server, as TypeScript (`src/`) and built JavaScript (`dist/`). |
 | `asctrl-0.2.0-source.zip` | Everything needed to rebuild the release. |
 | `asctrl-0.2.0-driver-notices.zip` | Third-party notices for the driver. Distribute it alongside the standalone installer. |
 | `SHA256SUMS` | Checksums of the files above. |
@@ -178,13 +178,13 @@ By default a plan moves on as soon as the screen reacts. Add an explicit postcon
 
 ## Remote access (self-hosted)
 
-Remote control is off until you configure a relay on both ends. Use a server and DNS name you control. Extract `asctrl-0.2.0-server.tar.gz`, run `npm ci --omit=dev` with Node.js 22.18 or newer, and start the services from that folder. The examples use POSIX shell syntax and separate terminals or service units for the long-running processes.
+Remote control is off until you configure a relay on both ends. Use a server and DNS name you control. Extract `asctrl-0.2.0-server.tar.gz`, run `npm ci --omit=dev` with Node.js 20.12 or newer, and start the services from that folder. The commands below run the built JavaScript in `dist/`; on Node.js 22.18 or newer the same files under `src/` with a `.ts` extension work too. The examples use POSIX shell syntax and separate terminals or service units for the long-running processes.
 
 1. **Start the relay.** Choose a random shared secret and supply it through your service environment; the relay refuses to start without `RELAY_TOKEN` (set `RELAY_ALLOW_NO_TOKEN=1` only on a closed test network). `PORT` defaults to `8787` and `RELAY_HOST` to `127.0.0.1`.
 
    ```sh
    export RELAY_TOKEN="$(node -p "require('node:crypto').randomBytes(32).toString('hex')")"
-   npm run relay
+   node dist/relay/server.js
    ```
 
 2. **Publish `/relay` through a TLS reverse proxy** with a certificate the driver and controller trust. This Caddy example also routes the optional HTTP connector. Replace `access.example.com` with your domain.
@@ -220,11 +220,11 @@ Run the connector as a second server process with `RELAY_TOKEN` set to the relay
 
 ```sh
 export ASCTRL_DATA_DIR="$PWD/data"
-npm run keys -- add my-agent
-PUBLIC_URL=https://access.example.com RELAY_URL=ws://127.0.0.1:8787 npm run mcp:http
+node dist/console/mcp-http.js keys add my-agent
+PUBLIC_URL=https://access.example.com RELAY_URL=ws://127.0.0.1:8787 node dist/console/mcp-http.js
 ```
 
-Point the agent at the Streamable HTTP MCP URL `https://access.example.com/mcp`. It can send the access key as a Bearer token, or use OAuth discovery, dynamic client registration and PKCE. It then calls `connect` with a pairing code; the HTTP connector always targets a paired driver. `npm run keys -- revoke my-agent` revokes the key and its OAuth tokens. The connector binds to `127.0.0.1:8788` by default.
+Point the agent at the Streamable HTTP MCP URL `https://access.example.com/mcp`. It can send the access key as a Bearer token, or use OAuth discovery, dynamic client registration and PKCE. It then calls `connect` with a pairing code; the HTTP connector always targets a paired driver. `node dist/console/mcp-http.js keys revoke my-agent` revokes the key and its OAuth tokens. The connector binds to `127.0.0.1:8788` by default.
 
 ## Security and privacy
 
@@ -259,7 +259,7 @@ npm ci
 .\scripts\package.ps1
 ```
 
-The script builds the UI and the Tauri driver and writes the portable ZIP, the installer, the driver notices, the server archive, the source ZIP and `SHA256SUMS` to `dist/release/0.2.0/`. From a checkout you can also run the controller directly: `node src/console/mcp-server.ts` for MCP stdio or `node src/console/jsonl.ts` for JSON lines.
+The script builds the UI and the Tauri driver and writes the portable ZIP, the installer, the driver notices, the server archive, the source ZIP and `SHA256SUMS` to `dist/release/0.2.0/`. From a checkout you can also run the controller directly: `node src/console/mcp-server.ts` for MCP stdio or `node src/console/jsonl.ts` for JSON lines. `npm run build` writes the same code as JavaScript to `dist/` for Node.js 20.12 or newer.
 
 ### Tests
 
@@ -268,6 +268,7 @@ The script builds the UI and the Tauri driver and writes the portable ZIP, the i
 | TypeScript and controller regressions | `npm run typecheck` and `node --test test/regressions.ts` |
 | Native tests and lint | `cargo test --manifest-path agent-app/src-tauri/Cargo.toml --locked --release --all-targets` and `cargo clippy --manifest-path agent-app/src-tauri/Cargo.toml --locked --release --all-targets -- -D warnings` |
 | HTTP, OAuth, stdio and relay | `npm run test:http` and `node test/relay-limit.ts` |
+| Built JavaScript on the Node.js at hand (20.12 or newer) | `npm run build` and `node test/dist.mjs` |
 | Extracted portable ZIP, local cold start | `./test/portable.ps1 -Bundle <extracted-directory>` |
 | Driver end to end | `npm test` |
 | Real desktop tasks and latency | `npm run bench` and `npm run timing` |

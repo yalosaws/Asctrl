@@ -57,7 +57,7 @@
 ## 运行要求
 
 - Windows x64，已登录的交互式桌面，并安装 WebView2（已在 Windows 11 上测试）。
-- 便携包自带 Node.js 运行时。从源码运行控制端或部署中继需要 Node.js 22.18 或更高版本（推荐 24）；构建发布包需要 24.5 或更高版本。
+- 便携包自带 Node.js 运行时。TypeScript 源码可以直接在 Node.js 22.18 或更高版本上运行（推荐 24）。`dist/` 里编译好的 JavaScript（服务端压缩包自带，也可以用 `npm run build` 生成）在 Node.js 20.12 或更高版本上运行，适合仍在用较旧 LTS 的服务器部署中继或 HTTP 连接器。构建发布包需要 24.5 或更高版本。
 
 ## 快速开始
 
@@ -87,7 +87,7 @@
 | --- | --- |
 | `asctrl-0.2.0-windows-x64.zip` | 便携包：驱动、Node 运行时、控制端及其依赖、浏览器扩展、第三方声明。推荐从这里开始。 |
 | `Asctrl_0.2.0_x64-setup.exe` | 只安装驱动的安装程序。未签名，Windows 可能显示发布者警告。 |
-| `asctrl-0.2.0-server.tar.gz` | 部署到自己服务器的控制端、中继和 HTTP 连接器。 |
+| `asctrl-0.2.0-server.tar.gz` | 部署到自己服务器的控制端、中继和 HTTP 连接器，包含 TypeScript 源码（`src/`）和编译好的 JavaScript（`dist/`）。 |
 | `asctrl-0.2.0-source.zip` | 重新构建整个发布所需的全部源码。 |
 | `asctrl-0.2.0-driver-notices.zip` | 驱动的第三方依赖声明。单独分发安装程序时请一并提供。 |
 | `SHA256SUMS` | 以上文件的校验和。 |
@@ -180,13 +180,13 @@ with subprocess.Popen(
 
 ## 远程控制（自托管）
 
-在两端都配置中继之前，远程控制是关闭的。请使用你自己掌控的服务器和域名。解压 `asctrl-0.2.0-server.tar.gz`，用 Node.js 22.18 或更高版本运行 `npm ci --omit=dev`，然后在该目录启动服务。以下示例使用 POSIX shell 语法，长期运行的进程请分别放在独立的终端或服务单元中。
+在两端都配置中继之前，远程控制是关闭的。请使用你自己掌控的服务器和域名。解压 `asctrl-0.2.0-server.tar.gz`，用 Node.js 20.12 或更高版本运行 `npm ci --omit=dev`，然后在该目录启动服务。下面的命令运行 `dist/` 里编译好的 JavaScript；在 Node.js 22.18 或更高版本上，也可以直接运行 `src/` 下对应的 `.ts` 文件。以下示例使用 POSIX shell 语法，长期运行的进程请分别放在独立的终端或服务单元中。
 
 1. **启动中继。** 生成一个随机共享密钥，通过服务环境变量提供；没有 `RELAY_TOKEN` 时中继拒绝启动（只有在封闭的测试网络里才设置 `RELAY_ALLOW_NO_TOKEN=1`）。`PORT` 默认为 `8787`，`RELAY_HOST` 默认为 `127.0.0.1`。
 
    ```sh
    export RELAY_TOKEN="$(node -p "require('node:crypto').randomBytes(32).toString('hex')")"
-   npm run relay
+   node dist/relay/server.js
    ```
 
 2. **通过 TLS 反向代理发布 `/relay`**，证书需被驱动和控制端信任。下面的 Caddy 示例同时转发可选的 HTTP 连接器。把 `access.example.com` 换成你的域名。
@@ -222,11 +222,11 @@ with subprocess.Popen(
 
 ```sh
 export ASCTRL_DATA_DIR="$PWD/data"
-npm run keys -- add my-agent
-PUBLIC_URL=https://access.example.com RELAY_URL=ws://127.0.0.1:8787 npm run mcp:http
+node dist/console/mcp-http.js keys add my-agent
+PUBLIC_URL=https://access.example.com RELAY_URL=ws://127.0.0.1:8787 node dist/console/mcp-http.js
 ```
 
-在 agent 中配置 Streamable HTTP MCP 地址 `https://access.example.com/mcp`。agent 可以把访问密钥作为 Bearer 令牌发送，也可以使用 OAuth 发现、动态客户端注册和 PKCE。之后用配对码调用 `connect`；HTTP 连接器始终连接已配对的驱动。`npm run keys -- revoke my-agent` 会吊销该密钥及其 OAuth 令牌。连接器默认监听 `127.0.0.1:8788`。
+在 agent 中配置 Streamable HTTP MCP 地址 `https://access.example.com/mcp`。agent 可以把访问密钥作为 Bearer 令牌发送，也可以使用 OAuth 发现、动态客户端注册和 PKCE。之后用配对码调用 `connect`；HTTP 连接器始终连接已配对的驱动。`node dist/console/mcp-http.js keys revoke my-agent` 会吊销该密钥及其 OAuth 令牌。连接器默认监听 `127.0.0.1:8788`。
 
 ## 安全与隐私
 
@@ -261,7 +261,7 @@ npm ci
 .\scripts\package.ps1
 ```
 
-脚本会构建界面和 Tauri 驱动，并把便携 ZIP、安装程序、驱动第三方声明、服务端压缩包、源码 ZIP 和 `SHA256SUMS` 写入 `dist/release/0.2.0/`。在源码目录中也可以直接运行控制端：MCP stdio 用 `node src/console/mcp-server.ts`，JSON Lines 用 `node src/console/jsonl.ts`。
+脚本会构建界面和 Tauri 驱动，并把便携 ZIP、安装程序、驱动第三方声明、服务端压缩包、源码 ZIP 和 `SHA256SUMS` 写入 `dist/release/0.2.0/`。在源码目录中也可以直接运行控制端：MCP stdio 用 `node src/console/mcp-server.ts`，JSON Lines 用 `node src/console/jsonl.ts`。`npm run build` 会把同样的代码编译成 JavaScript 写入 `dist/`，可在 Node.js 20.12 或更高版本上运行。
 
 ### 测试
 
@@ -270,6 +270,7 @@ npm ci
 | TypeScript 与控制端回归测试 | `npm run typecheck` 和 `node --test test/regressions.ts` |
 | 原生测试与 lint | `cargo test --manifest-path agent-app/src-tauri/Cargo.toml --locked --release --all-targets` 和 `cargo clippy --manifest-path agent-app/src-tauri/Cargo.toml --locked --release --all-targets -- -D warnings` |
 | HTTP、OAuth、stdio 和中继 | `npm run test:http` 和 `node test/relay-limit.ts` |
+| 当前 Node.js（20.12 或更高）上的编译产物 | `npm run build` 和 `node test/dist.mjs` |
 | 解压后的便携包本机冷启动 | `./test/portable.ps1 -Bundle <解压目录>` |
 | 驱动端到端测试 | `npm test` |
 | 真实桌面任务与延迟 | `npm run bench` 和 `npm run timing` |

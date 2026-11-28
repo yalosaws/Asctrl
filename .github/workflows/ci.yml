@@ -28,3 +28,29 @@ jobs:
       # Tests that need no desktop: a fake driver and relay stand in for the computer
       - run: node --test test/regressions.ts
       - run: node test/http.ts
+
+  dist:
+    name: Built package on Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The JavaScript in dist/ runs where the TypeScript source can't: 20.12 and 22 before 22.18 (22.12 also
+        # lacks node:sqlite without a flag, so the key store takes its lock file), and on a Linux relay host
+        include:
+          - { os: windows-latest, node: "20.12" }
+          - { os: windows-latest, node: "22.12" }
+          - { os: ubuntu-latest, node: "20" }
+          - { os: ubuntu-latest, node: "22" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node test/dist.mjs

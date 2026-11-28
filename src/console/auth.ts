@@ -5,8 +5,8 @@
 // Revoking a key cuts off both at once. Only hashes of keys and tokens are stored.
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import type { Response } from "express";
 import type { OAuthServerProvider, AuthorizationParams } from "@modelcontextprotocol/sdk/server/auth/provider.js";
@@ -38,6 +38,77 @@ function commitStore(temp: string, destination: string) {
       if (process.platform !== "win32" || retry >= 6 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * 2 ** retry);
     }
+  }
+}
+
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// node:sqlite from Node 22.13 on; earlier versions (20, or 22 without the flag) don't have it
+const sqlite = (() => {
+  try {
+    return createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+  } catch {
+    return undefined;
+  }
+})();
+
+/** Take the store's writer lock; the function returned gives it back. SQLite's OS-backed lock is released even if
+ * a process exits mid-update. Without SQLite, a lock file holding the writer's pid, taken over once that process
+ * has gone. */
+function lockStore(file: string): () => void {
+  if (sqlite) {
+    const db = new sqlite.DatabaseSync(file + ".lock.sqlite");
+    try {
+      db.exec("PRAGMA busy_timeout = 5000");
+      db.exec("BEGIN IMMEDIATE");
+    } catch (e) {
+      db.close();
+      throw e;
+    }
+    return () => db.close();
+  }
+  return fileLock(file + ".lock");
+}
+
+/** A lock file holding its writer's pid: waits up to `waitMs` for another living writer, takes over a dead one's */
+export function fileLock(lock: string, waitMs = 5000): () => void {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      const fd = openSync(lock, "wx", 0o600);
+      try {
+        writeSync(fd, String(process.pid));
+      } finally {
+        closeSync(fd);
+      }
+      return () => rmSync(lock, { force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    let pid = 0;
+    let age = 0;
+    try {
+      pid = Number(readFileSync(lock, "utf8")) || 0;
+      age = Date.now() - statSync(lock).mtimeMs;
+    } catch {
+      continue; // gone meanwhile: try again
+    }
+    // Its writer has gone (or never wrote its pid, long ago): take it over
+    if (pid ? !alive(pid) : age > 2000) {
+      rmSync(lock, { force: true });
+      continue;
+    }
+    if (Date.now() > deadline) throw new Error(`The key store is being changed by process ${pid || "unknown"} (${lock})`);
+    pause(25);
+  }
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
@@ -99,14 +170,12 @@ export class AuthStore {
     this.data = { keys: v.keys ?? {}, clients: v.clients ?? {}, tokens: v.tokens ?? {} };
   }
 
-  /** SQLite's OS-backed writer lock is released even if a CLI or server process exits mid-update.
-   * Keep the existing JSON format so existing stores and backups can still be read. */
+  /** One writer at a time, across the CLI and server processes. Keep the existing JSON format so existing stores
+   * and backups can still be read. */
   private update<T>(change: () => T): T {
     mkdirSync(path.dirname(this.file), { recursive: true });
-    const lock = new DatabaseSync(this.file + ".lock.sqlite");
+    const unlock = lockStore(this.file);
     try {
-      lock.exec("PRAGMA busy_timeout = 5000");
-      lock.exec("BEGIN IMMEDIATE");
       this.refresh();
       const result = change();
       for (const [h, tok] of Object.entries(this.data.tokens)) if (tok.expiresAt <= now()) delete this.data.tokens[h];
@@ -119,7 +188,7 @@ export class AuthStore {
       }
       return result;
     } finally {
-      lock.close();
+      unlock();
     }
   }
 

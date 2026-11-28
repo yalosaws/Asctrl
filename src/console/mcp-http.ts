@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // The MCP server over Streamable HTTP, for use as a remote connector (claude.ai, Claude Code, the Claude API,
 // ChatGPT, Cursor, …). Each MCP session gets its own connection to the relay, so many people can drive their own
 // computers through one server; computers are reached by the 6-digit code their app shows.

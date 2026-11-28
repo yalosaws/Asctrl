@@ -1,18 +1,49 @@
 {
   "name": "asctrl",
   "version": "0.2.0",
-  "private": true,
   "description": "Computer-use framework: a driver that gives an AI eyes and hands on a Windows computer, an MCP server for any agent, and a relay for remote machines",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/yalosaws/Asctrl.git"
   },
+  "homepage": "https://github.com/yalosaws/Asctrl#readme",
+  "bugs": {
+    "url": "https://github.com/yalosaws/Asctrl/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "computer-use",
+    "windows",
+    "automation",
+    "ui-automation",
+    "remote-control",
+    "agent"
+  ],
   "type": "module",
+  "bin": {
+    "asctrl-mcp": "dist/console/mcp-server.js",
+    "asctrl-jsonl": "dist/console/jsonl.js",
+    "asctrl-http": "dist/console/mcp-http.js",
+    "asctrl-relay": "dist/relay/server.js"
+  },
+  "files": [
+    "dist/console",
+    "dist/relay",
+    "dist/shared",
+    "agent-app/src-tauri/icons/32x32.png",
+    "agent-app/src-tauri/icons/128x128.png",
+    "agent-app/src-tauri/icons/128x128@2x.png",
+    "agent-app/src-tauri/icons/icon.ico",
+    "README.zh-CN.md"
+  ],
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=20.12.0"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "relay": "node src/relay/server.ts",
     "mcp": "node src/console/mcp-server.ts",
     "jsonl": "node src/console/jsonl.ts",
@@ -24,7 +55,8 @@
     "test:http": "node test/http.ts",
     "bench": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/clipboard.ps1 bench",
     "test:desktop": "node test/desktop.ts",
-    "timing": "node test/timing.ts"
+    "timing": "node test/timing.ts",
+    "test:dist": "node test/dist.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

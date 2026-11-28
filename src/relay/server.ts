@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // Relay server: the agent and the technician both connect out to it; it pairs them by code and forwards messages unchanged.
 // Usage: RELAY_TOKEN=<secret> node src/relay/server.ts   (PORT and RELAY_HOST are optional; RELAY_ALLOW_NO_TOKEN=1 runs without a token)
 

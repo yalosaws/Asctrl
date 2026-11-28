@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
