@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  controller:
+    name: Controller typecheck and tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -p .
+      # Tests that need no desktop: a fake driver and relay stand in for the computer
+      - run: node --test test/regressions.ts
+      - run: node test/http.ts

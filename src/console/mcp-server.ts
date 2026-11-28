@@ -199,18 +199,21 @@ export function createAsctrlServer({ link, hosted = false, iconBaseUrl }: Server
   reg.registerTool(
     "connect",
     {
-      description: hosted
-        ? "Connect to a computer: the one showing this 6-digit code in its Asctrl app (ask the user for it). " +
-          "When reconnecting after a restart, pass waitSec to keep retrying until the driver is back."
-        : "Connect to a computer. Without arguments: this computer, directly (the driver app is started if it is not running). " +
-          "With code: a remote computer showing that 6-digit code, through the relay; it connects right away. " +
-          "When reconnecting after a restart, pass waitSec to keep retrying until the driver is back.",
+      description:
+        (hosted
+          ? "Connect to a computer: the one showing this 6-digit code in its Asctrl app (ask the user for it). "
+          : "Connect to a computer. Without arguments: this computer, directly (the driver app is started if it is not running). " +
+            "With code: a remote computer showing that 6-digit code, through the relay; it connects right away. ") +
+        "Call it first: query, act, exec and resume all work on the computer it connects to, and the person at that computer sees an orb while connected. " +
+        "Replies with the computer's name, or why it could not connect. Connecting again replaces the current connection; act { do: \"disconnect\" } ends it. " +
+        "When reconnecting after a restart, pass waitSec to keep retrying until the driver is back.",
       inputSchema: {
         code: hosted
           ? z.string().regex(/^\d{6}$/).describe("6-digit code shown in the Asctrl app on the computer")
           : z.string().regex(/^\d{6}$/).optional().describe("6-digit code shown on the remote computer; omit to use this computer"),
         waitSec: z.number().int().min(0).max(600).optional().describe("How long to keep trying if the driver is not up yet; default 0 for a code, 20 for this computer"),
       },
+      annotations: { title: "Connect to a computer", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     ({ code, waitSec = 0 }) =>
       code ? connectWait(code, waitSec) : hosted ? Promise.resolve(say("Give the 6-digit code shown in the Asctrl app on the computer", true)) : connectLocal(waitSec),
@@ -580,23 +583,23 @@ export function createAsctrlServer({ link, hosted = false, iconBaseUrl }: Server
     "exec",
     {
       description:
-        "Run a program on the computer: JavaScript (async; top-level await and return work) that the computer runs itself, step after step, " +
-        "with loops, ifs and variables, so a long or branching task needs no round trip per step. It has no files, network or processes of its own: " +
-        "only these calls, each a tool run as you would run it (replies are { ok, text, error, data }): " +
-        "click(target, opts) · press(target) · type(target, text, opts) (target null: where the focus is) · fill({ label: value, … }) · keys(\"ctrl+s\") · " +
-        "open(appOrUrl, opts) (opts.browser: \"asctrl\" for Asctrl's own browser, \"user\" for the user's through the extension) · waitFor(text, opts) · waitGone(text) · expect(text, opts) (stops there if it doesn't show in 5 s) · " +
-        "shows(text) → true/false · read(window) → text · look(window) → observe's reply · tool(name, args) for any other tool · attempt(name, args) (returns a failure instead of stopping) · " +
-        "ask(question, details) → your answer · sleep(ms) · log(…) · on(text, press) (a popup showing text that may turn up at any point: press that in it, in between steps) · " +
-        "until(() => condition, { timeoutSec, everyMs }) (waits until it is true, e.g. until(() => shows('Done')) or a number read() gives) · " +
-        "until(\">= 141 | <= 133\", { x0, y0, x1, y1 }) (the computer itself reads the number, or text, in that part of the latest screenshot about 8 times a second and goes on the moment a condition holds) ·args (what you pass). opts are the tool's own arguments (window, nth, role, timeoutSec, …). " +
-        "When an action fails, the program does not end: it stops at that line (stuck) and this call returns with the failure; fix what is needed with single actions, " +
-        "then resume it (retry, skip, instead, code, abort); being stuck also lists the windows that came up and went while it ran. Returns when the program ends, gets stuck, asks, or waitSec passes (then resume waits again). " +
-        "Write it over args (the rows, the values) and give learn: a program that ends well is then kept as a skill on that computer, and skill: name runs it again with new args, no planning needed. " +
-        "A program that ends well without learn is kept too, named after what it did (learn: false keeps it from being kept). A skill runs only when the window in front looks like one it was made in (force: true runs it anyway); " +
-        "one put right with instead (the same action aimed at another control) is changed to match once that run ends well. " +
-        "An action naming its target by text that fits several controls or none is first put right on the computer where that needs no judgment (an on rule, a moment's wait), " +
-        "then chosen by the decision model when it is sure; only then does it stop for you. pace: an input goes on the moment the screen reacts to it (default), " +
-        "\"normal\" waits until the screen is still, \"fast\" only for the program to take it (inputs known to bring nothing up). A plan (run) runs on the computer the same way.",
+        "Run a JavaScript program on the computer (async; top-level await and return work). The computer runs it itself, step after step, and this call comes back only when it ends, gets stuck, asks, or waitSec passes. " +
+        "Use it for work that loops over rows or branches on what the screen shows; a straight sequence of steps is simpler as a plan (act { do: \"run\" }), and act's single actions are for one-off corrections.\n" +
+        "The program has no files, network or processes of its own, only these calls, each a tool run as you would run it (replies { ok, text, error, data }; opts are that tool's own arguments: window, nth, role, timeoutSec, …):\n" +
+        "- do: click(target, opts) · press(target) · type(target, text, opts) (target null: where the focus is) · fill({ label: value, … }) · keys(\"ctrl+s\") · " +
+        "open(appOrUrl, opts) (opts.browser: \"asctrl\" for Asctrl's own browser, \"user\" for the user's through the extension)\n" +
+        "- wait and check: waitFor(text, opts) · waitGone(text) · expect(text, opts) (stops there if it doesn't show in 5 s) · shows(text) → true/false · " +
+        "until(() => condition, { timeoutSec, everyMs }) · until(\">= 141 | <= 133\", { x0, y0, x1, y1 }) (reads the number or text in that part of the latest screenshot about 8 times a second, goes on the moment a condition holds)\n" +
+        "- read: read(window) → text · look(window) → observe's reply\n" +
+        "- anything else: tool(name, args) · attempt(name, args) (returns a failure instead of stopping) · ask(question, details) → your answer · " +
+        "on(text, press) (a popup showing text that may turn up at any point: press that in it, in between steps) · sleep(ms) · log(…) · args (what you pass)\n" +
+        "Returns \"Program <id> is <state>\": done (with what it returned), stuck (the action that failed, at its line, and why, with the windows that came and went), asking (its question), or running (waitSec passed). " +
+        "Stuck, it waits at that line: fix what is needed with act's single actions, then resume it by id (retry, skip, instead, code, abort); asking takes resume with answer. " +
+        "A text target that fits several controls or none is first put right on the computer where that needs no judgment (an on rule, a moment's wait), then chosen by the decision model when it is sure; only then does it stop for you.\n" +
+        "Skills: write the program over args (the rows, the values) and give learn; when it ends well it is kept on that computer, and skill: name runs it again with new args, no planning needed (query { what: \"skills\" } finds them). " +
+        "A program that ends well without learn is kept too, named after what it did (learn: false: not kept). A skill runs only when the window in front looks like one it was made in (force: true runs it anyway); " +
+        "one put right with instead is changed to match once that run ends well.\n" +
+        "pace: an input goes on the moment the screen reacts to it (react, default), \"normal\" waits until the screen is still, \"fast\" only for the program to take it (inputs known to bring nothing up).",
       inputSchema: {
         script: z.string().optional().describe("The program's JavaScript (or skill)"),
         skill: z.string().optional().describe("Run this kept skill instead of a script (skills finds them); args are its args"),
@@ -607,6 +610,7 @@ export function createAsctrlServer({ link, hosted = false, iconBaseUrl }: Server
         timeoutSec: z.number().min(1).max(3600).optional().describe("Longest the program may run in all; default 600"),
         pace: z.enum(["react", "normal", "fast"]).optional().describe("How long an input waits for the screen: react (default), normal, fast"),
       },
+      annotations: { title: "Run a program on the computer", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
     (a) => program("exec", a),
   );
@@ -615,21 +619,28 @@ export function createAsctrlServer({ link, hosted = false, iconBaseUrl }: Server
     "resume",
     {
       description:
-        "Answer a program that is stuck or asking, or wait for a running one again. Stuck on an action: retry (after you fixed things), skip (value: what the program gets back instead), " +
+        "Go on with a program that exec (or an earlier resume) left stuck, asking or running; id is the number in its reply, \"Program <id> is <state>\". " +
+        "Give one choice, by the state that reply named:\n" +
+        "- stuck on an action: retry (after you fixed things with act's single actions), skip (value: what the program gets back instead), " +
         "instead { tool, args } (do this action in its place), code (JavaScript run in the program in the action's place, with its calls and args: several steps, a loop; what it returns is what the action returns), " +
-        "or abort (the program gets an error it may catch). Asking: answer. stop: true ends it. Nothing: wait and report where it stands.",
+        "or abort (true, or the error message; the program gets an error it may catch)\n" +
+        "- asking: answer (the program's ask() returns it), or abort\n" +
+        "- any state: stop: true ends the program; nothing at all waits for it again\n" +
+        "Then waits up to waitSec (default 30, at most 300) and replies the way exec does: where the program stands now (done with its result, stuck, asking, or still running). " +
+        "A program that has ended takes no choice (resume with only its id still reports it); to do it again, run it again with exec.",
       inputSchema: {
-        id: z.union([z.number(), z.string()]).describe("The program's id, from exec"),
-        retry: z.boolean().optional(),
-        skip: z.boolean().optional(),
+        id: z.union([z.number(), z.string()]).describe("The program's id, from exec's reply"),
+        retry: z.boolean().optional().describe("Stuck: run the failed action again"),
+        skip: z.boolean().optional().describe("Stuck: pass over the failed action; value is what it returns"),
         value: z.unknown().optional().describe("With skip: what the action returns to the program"),
-        instead: z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()).optional() }).optional(),
+        instead: z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()).optional() }).optional().describe("Stuck: run this tool with these args in the failed action's place"),
         code: z.string().optional().describe("Stuck: JavaScript to run in the program in the action's place (its calls and args are there; return what the action should return)"),
-        abort: z.union([z.boolean(), z.string()]).optional().describe("true, or the error message the program gets"),
-        answer: z.unknown().optional().describe("The answer to its question"),
-        stop: z.boolean().optional(),
+        abort: z.union([z.boolean(), z.string()]).optional().describe("Stuck: true, or the error message the program gets"),
+        answer: z.unknown().optional().describe("Asking: the answer to its question"),
+        stop: z.boolean().optional().describe("End the program, whatever its state"),
         waitSec: z.number().min(0).max(300).optional().describe("Wait up to this long before answering; default 30"),
       },
+      annotations: { title: "Go on with a program", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
     (a) => program("resume", a),
   );
@@ -973,7 +984,12 @@ export function createAsctrlServer({ link, hosted = false, iconBaseUrl }: Server
       : kept.get(n)!.description;
     const line = (n: string, readOnly = false) => {
       const desc = description(n, readOnly);
-      const what = (/^[^.]*\./.exec(desc)?.[0] ?? desc).slice(0, 200);
+      // Its first sentence; one too long for a line ends at its first colon or semicolon, else at a word, never mid-word
+      let what = /^[^.]*\./.exec(desc)?.[0] ?? desc;
+      if (what.length > 200) {
+        const stop = what.slice(0, 200).search(/[:;]/);
+        what = stop > 40 ? `${what.slice(0, stop)}.` : `${what.slice(0, what.lastIndexOf(" ", 197))} …`;
+      }
       const args = entries(n, readOnly).map(([a, t]) => (t.isOptional() ? a : `${a}*`)).join(", ");
       return `- ${n}: ${what}${args ? ` Args: ${args}` : ""}`;
     };
@@ -989,15 +1005,16 @@ export function createAsctrlServer({ link, hosted = false, iconBaseUrl }: Server
       "query",
       {
         description:
-          "Look at the computer: what: the kind of look, args: its arguments (* = needed). Reading the screen as controls (observe) is cheaper and more exact than a screenshot. " +
-          "help: a kind's full description.\n" +
-          "Use act for skills import and forget.\n" + LOOK.map((n) => line(n, true)).join("\n"),
+          "Look at the computer that connect connected to, without changing anything on it: what: the kind of look, args: its arguments (* = needed), help: true for a kind's full description and every argument. " +
+          "Look only when the next step needs something you can't guess (what a page lists, why a plan failed): a plan (act { do: \"run\" }) and every action already report what changed. " +
+          "Reading the screen as controls (observe) is cheaper and more exact than a screenshot; take a screenshot for layout, images and programs that draw their own UI. " +
+          "Doing things, and skills import and forget, is act's.\n" + LOOK.map((n) => line(n, true)).join("\n"),
         inputSchema: {
           what: z.enum(LOOK as [string, ...string[]]).describe("The kind of look"),
           args: z.record(z.string(), z.unknown()).optional().describe("Its arguments"),
           help: z.boolean().optional().describe("Only say what this kind does and takes"),
         },
-        annotations: { readOnlyHint: true },
+        annotations: { title: "Look at the computer", readOnlyHint: true, openWorldHint: true },
       },
       async ({ what, args, help }) => (help ? say(`${what}: ${description(what, true)}\nArgs:\n${entries(what, true).map(([a, t]) => `- ${a}: ${t.description ?? ""}`).join("\n")}`) : through(what, args, true)),
     );
@@ -1005,14 +1022,18 @@ export function createAsctrlServer({ link, hosted = false, iconBaseUrl }: Server
       "act",
       {
         description:
-          "Do something on the computer: do: the action, args: its arguments (* = needed). run carries out a whole plan in one call; the others are single actions for corrections, " +
-          "and the computer's own work (shell, files, admin). help: an action's full description.\n" +
+          "Act on the computer that connect connected to: do: the action, args: its arguments (* = needed), help: true for an action's full description and every argument. " +
+          "run carries out a whole plan of steps in one call and checks it with expect; the others are single actions for corrections, and the computer's own work (shell, files, admin). " +
+          "Work that loops over rows or branches on what the screen shows is a program: exec. " +
+          "Each reply says what was done and what changed (the window's controls or a screenshot, per after), or why it failed with the controls that are there, so you rarely need to look again. " +
+          `Actions change the computer for real${DO.includes("run_powershell") ? ": run_powershell runs anything, write_file and edit_file change files" : ""}.\n` +
           DO.map((n) => line(n)).join("\n"),
         inputSchema: {
           do: z.enum(DO as [string, ...string[]]).describe("The action"),
           args: z.record(z.string(), z.unknown()).optional().describe("Its arguments"),
           help: z.boolean().optional().describe("Only say what this action does and takes"),
         },
+        annotations: { title: "Act on the computer", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       },
       async (a) => (a.help ? say(`${a.do}: ${kept.get(a.do)?.description}\nArgs:\n${Object.entries(kept.get(a.do)?.schema ?? {}).map(([k, t]) => `- ${k}: ${t.description ?? ""}`).join("\n")}`) : through(a.do, a.args)),
     );

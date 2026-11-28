@@ -1,0 +1,27 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      controller:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /agent-app
+    schedule:
+      interval: monthly
+    groups:
+      driver-ui:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: /agent-app/src-tauri
+    schedule:
+      interval: monthly
+    groups:
+      driver:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
