@@ -1,7 +1,12 @@
 {
   "name": "asctrl-agent-app",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yalosaws/Asctrl.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

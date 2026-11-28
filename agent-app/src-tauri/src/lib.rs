@@ -48,6 +48,7 @@ struct Controller {
 enum RelayState {
     #[default]
     Connecting,
+    LocalOnly,
     Ready,
     Offline(String),
 }
@@ -107,6 +108,7 @@ fn current_status(st: &AgentState) -> Value {
         return json!({ "state": "connected", "techName": c.name, "code": code });
     }
     match &*st.relay.lock().unwrap() {
+        RelayState::LocalOnly => json!({ "state": "local" }),
         RelayState::Ready => json!({ "state": "ready", "code": code }),
         RelayState::Connecting => json!({ "state": "connecting" }),
         RelayState::Offline(m) => json!({ "state": "offline", "message": m }),

@@ -30,7 +30,7 @@ const exe = driverExecutable(root);
 const localFile = path.join(tmpdir(), `asctrl-ext-local-${process.pid}.json`);
 process.env.ASCTRL_LOCAL_FILE = localFile;
 // Programs that work are kept as skills by themselves: in a file of the test's own, not the computer's
-process.env.ASCTRL_SKILLS_FILE ??= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
+process.env.ASCTRL_SKILLS_FILE ||= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
 // A pipe of its own, so a driver already running keeps the person's; the browser passes it on to the relay
 process.env.ASCTRL_BROWSER_PIPE = `asctrl-browser-test-${process.pid}`;
 let failures = 0;
@@ -43,7 +43,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const cursor = () => execFileSync("powershell.exe", ["-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; $p = [System.Windows.Forms.Cursor]::Position; \"$($p.X),$($p.Y)\""]).toString().trim();
 
 // The test pages, over http
+const handshakeTitle = `Asctrl extension fixture ${process.pid}`;
 const web = http.createServer((req, res) => {
+  if (req.url === "/handshake") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<title>${handshakeTitle}</title><p>Fixture ready</p>`);
+    return;
+  }
   const f = path.join(root, "test/web", path.basename(new URL(req.url ?? "/", "http://x").pathname) || "p3.html");
   if (!existsSync(f)) return void res.writeHead(404).end();
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(readFileSync(f));
@@ -55,12 +60,13 @@ const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
 // a fresh Edge profile signs itself in to the person's Microsoft account (Windows passes it on) and warns about
 // extensions in developer mode: it is used only when asked for (node test/ext.ts --edge)
 const useEdge = process.argv.includes("--edge");
-const browsers = [
-  ...(process.env.ASCTRL_EXT_TEST_EXE ? [[process.env.ASCTRL_EXT_TEST_EXE, "Test browser"]] : []),
+const configuredBrowser = process.env.ASCTRL_EXT_TEST_EXE;
+const candidates = configuredBrowser ? [[configuredBrowser, "Test browser"]] : [
   [`${process.env.ProgramFiles}\\Google\\Chrome\\Application\\chrome.exe`, "Chrome"],
   [`${process.env.LOCALAPPDATA}\\Google\\Chrome\\Application\\chrome.exe`, "Chrome"],
   ...(useEdge ? [[`${process.env["ProgramFiles(x86)"]}\\Microsoft\\Edge\\Application\\msedge.exe`, "Edge"]] : []),
-].filter(([p]) => existsSync(p));
+];
+const browsers = candidates.filter(([bin]) => existsSync(bin));
 const profile = fixtureDirectory(path.join(tmpdir(), "asctrl-ext-profile-"));
 const agent = owned(() => spawn(exe, ["--relay", "ws://127.0.0.1:1"], { stdio: ["ignore", "ignore", "inherit"] }));
 const tech = new TechClient("ws://127.0.0.1:1", "ExtTest");
@@ -72,17 +78,23 @@ try {
   // 1. Start a browser with the extension; the driver registered the relay when it started
   let opened: Awaited<ReturnType<typeof tech.call>> | undefined;
   let name = "";
+  let handshake = "no test browser found";
   for (const [bin, n] of browsers) {
     browser = owned(() => spawn(bin, [`--user-data-dir=${profile}`, `--load-extension=${path.join(root, "browser-extension")}`, "--disable-features=DisableLoadExtensionCommandLineSwitch",
-      "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--no-first-run", "--no-default-browser-check", "--new-window", "about:blank"], { stdio: "ignore" }));
+      ...(process.env.CHROME_LOG_FILE ? ["--enable-logging"] : []),
+      "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--no-first-run", "--no-default-browser-check", "--new-window", `${base}/handshake`], { stdio: "ignore" }));
     const t0 = performance.now();
     while (performance.now() - t0 < 20_000) {
-      opened = await tech.call("open_app", { target: `${base}/p3.html`, browser: "user", after: "none" });
-      if (opened.ok) break;
+      const reading = await tech.call("read_text", { window: handshakeTitle });
+      handshake = reading.ok ? `read through ${(reading.data as { channel?: string })?.channel ?? "Windows controls"}` : String(reading.error);
+      if (reading.ok && (reading.data as { channel?: string })?.channel === "page" && reading.text?.includes("Fixture ready")) {
+        opened = await tech.call("open_app", { target: `${base}/p3.html`, browser: "user", after: "none" });
+        if (opened.ok && /person's own browser/.test(opened.text ?? "")) break;
+      }
       await sleep(1000);
     }
     name = n;
-    if (opened?.ok) {
+    if (opened?.ok && /person's own browser/.test(opened.text ?? "")) {
       say(true, `the extension in ${n} reached the driver within ${Math.round(performance.now() - t0)} ms`);
       // A fresh profile opens a tab of its own some seconds in (Edge: a welcome page) and puts it in front:
       // let that happen, then open the test page again, in front
@@ -107,7 +119,7 @@ try {
     }
     browser.kill();
   }
-  if (!opened?.ok) throw new Error(`no browser connected through the extension: ${opened?.error}`);
+  if (!opened?.ok) throw new Error(`no browser connected through the extension (${name}): ${opened?.error ?? handshake}`);
   // 2.
   let W = (opened.data as { handle?: number } | undefined)?.handle;
   say(!!W && /person's own browser/.test(opened.text ?? ""), `browser: "user" opened the page in a new tab of ${name}: ${first(opened.text)}`);

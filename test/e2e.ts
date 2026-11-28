@@ -4,7 +4,7 @@
 
 import { driverExecutable, owned } from "./fixtures.ts";
 import { spawn } from "node:child_process";
-import { rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { startRelay } from "../src/relay/server.ts";
@@ -28,9 +28,10 @@ const appExe = appIdx >= 0 ? process.argv[appIdx + 1] : driverExecutable(path.re
 
 // This run's driver writes its address to its own file, so a driver the user already has running is left alone
 const localFile = path.join(tmpdir(), `asctrl-e2e-local-${process.pid}.json`);
+const work = mkdtempSync(path.join(tmpdir(), "asctrl-e2e-"));
 process.env.ASCTRL_LOCAL_FILE = localFile;
 // Programs that work are kept as skills by themselves: in a file of the test's own, not the computer's
-process.env.ASCTRL_SKILLS_FILE ??= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
+process.env.ASCTRL_SKILLS_FILE ||= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
 
 // Wait for this fixture's actual handshake before attempting to pair.
 const registered = new Promise<void>((resolve, reject) => {
@@ -109,14 +110,13 @@ try {
 
   const content = `asctrl file test ${HELLO} ${Date.now()}`;
   const up = await tech.call("upload_file", {
-    path: `%TEMP%\\asctrl-e2e\\${UPLOAD_NAME}`,
+    path: path.join(work, UPLOAD_NAME),
     data: Buffer.from(content).toString("base64"),
   });
   check("upload_file", up.ok, up.text ?? up.error);
-  const down = await tech.call("download_file", { path: `%TEMP%\\asctrl-e2e\\${UPLOAD_NAME}` });
+  const down = await tech.call("download_file", { path: path.join(work, UPLOAD_NAME) });
   const back = down.file ? Buffer.from(down.file.data, "base64").toString() : "";
   check("download_file round-trips", down.ok && back === content && down.file?.name === UPLOAD_NAME, down.error);
-  await tech.call("run_powershell", { script: "Remove-Item -Recurse -Force $env:TEMP\\asctrl-e2e" });
 
   const out = await tech.call("click", { x: 99999, y: 10 });
   check("click outside the screenshot is rejected", !out.ok && !!out.error?.includes("outside"), out.error);
@@ -157,7 +157,7 @@ try {
   check("press_keys supports symbol keys", sym.ok, sym.error);
 
   // ---- Files ----
-  const dir = "%TEMP%\\asctrl-e2e-files";
+  const dir = path.join(work, "files");
   const w1 = await tech.call("write_file", { path: `${dir}\\a.txt`, content: `${LINE1}\r\nfoo = 1\r\n${LINE3}\r\n` });
   check("write_file creates (UTF-8)", w1.ok && !!w1.text?.includes("UTF-8"), w1.text ?? w1.error);
   const r1 = await tech.call("read_file", { path: `${dir}\\a.txt` });
@@ -192,12 +192,13 @@ try {
 
   // ---- Clipboard (restored afterwards) ----
   const before = await tech.call("clipboard");
-  const mark = `asctrl clipboard ${HELLO} ${Date.now()}`;
+  const prefix = process.env.ASCTRL_TEST_CLIPBOARD ? process.env.ASCTRL_TEST_CLIPBOARD + ":" : "";
+  const mark = `${prefix}asctrl clipboard ${HELLO} ${Date.now()}`;
   await tech.call("clipboard", { text: mark });
   const clip = await tech.call("clipboard");
   check("clipboard read/write", clip.ok && clip.text?.trim() === mark, clip.text ?? clip.error);
   // Longer than a Windows command line can carry
-  const big = `${HELLO} `.repeat(15_000).trim();
+  const big = prefix + `${HELLO} `.repeat(15_000).trim();
   const wBig = await tech.call("clipboard", { text: big });
   const rBig = await tech.call("clipboard");
   check("clipboard takes long text", wBig.ok && rBig.text?.trim() === big, wBig.error ?? `${rBig.text?.length} chars back`);
@@ -237,7 +238,6 @@ try {
   });
   check("restart_computer cancel clears the entry", cancel.ok && reg2.text?.trim() === "False", reg2.text);
 
-  await tech.call("run_powershell", { script: "Remove-Item -Recurse -Force $env:TEMP\\asctrl-e2e-files" });
 
   // ---- The local link: straight to the driver on this machine, no relay ----
   const info = readLocalInfo();
@@ -293,6 +293,7 @@ try {
   agent.kill();
   relay.close();
   rmSync(localFile, { force: true });
+  rmSync(work, { recursive: true, force: true });
   console.log(failed ? `\n${failed} failed` : "\nAll passed");
   process.exit(failed ? 1 : 0);
 }

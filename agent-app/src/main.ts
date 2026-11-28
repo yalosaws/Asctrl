@@ -14,6 +14,7 @@ import { probe } from "./probe";
 import { replay, type Line } from "./replay";
 
 type Status =
+  | { state: "local" }
   | { state: "connecting" }
   | { state: "offline"; message?: string }
   | { state: "ready"; code: string }
@@ -163,16 +164,20 @@ function render(s: Status) {
 
   switch (s.state) {
     case "connecting":
+      $("connection-status").textContent = "Connecting to your relay…";
       orb.setMood("ready");
       showPanel(codeCard, false);
       break;
+    case "local":
     case "offline":
+      $("connection-status").textContent = s.state === "local" ? "Local control only" : (s.message || "Relay offline");
       void recallPointers();
-      orb.setMood("offline");
+      orb.setMood(s.state === "local" ? "ready" : "offline");
       showPanel(codeCard, false);
       if (entered) orb.goTo(home(), "slow");
       break;
     case "ready":
+      $("connection-status").textContent = "Ready for pairing";
       renderCode(s.code);
       if (leftController || isShown()) {
         void collapse().then(() => {
@@ -186,6 +191,7 @@ function render(s: Status) {
       orb.setMood("ready");
       break;
     case "connected":
+      $("connection-status").textContent = `Connected to ${s.techName}`;
       showPanel(codeCard, false);
       if (enteredController || !isShown()) void expand().then(() => { if (state === "connected") orb.setMood("idle"); });
       else {
@@ -212,7 +218,7 @@ async function entrance() {
     orb.goTo(home(), "slow");
     await sleep(650);
     if (state === "ready") showPanel(codeCard, true);
-  } else if (state === "connecting" || state === "offline") orb.goTo(home(), "slow");
+  } else if (state !== "connected") orb.goTo(home(), "slow");
 }
 
 // ---------------- Boot ----------------

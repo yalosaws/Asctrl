@@ -16,7 +16,7 @@ const exe = driverExecutable(root);
 const localFile = path.join(tmpdir(), `asctrl-run-local-${process.pid}.json`);
 process.env.ASCTRL_LOCAL_FILE = localFile;
 // Programs that work are kept as skills by themselves: in a file of the test's own, not the computer's
-process.env.ASCTRL_SKILLS_FILE ??= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
+process.env.ASCTRL_SKILLS_FILE ||= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
 // A cache of its own, empty: the checks count decision-model calls
 const cacheFile = path.join(tmpdir(), `asctrl-run-cache-${process.pid}.json`);
 process.env.ASCTRL_DREX_CACHE = cacheFile;

@@ -4,6 +4,7 @@
 // Usage: node test/http.ts
 
 import { createHash, randomBytes } from "node:crypto";
+import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -28,6 +29,10 @@ function check(name: string, cond: boolean, detail = "") {
 
 const dir = mkdtempSync(path.join(tmpdir(), "asctrl-http-"));
 const store = new AuthStore(path.join(dir, "auth.json"));
+assert.throws(() => startHttpServer({ relayUrl: " ", store }), /Set RELAY_URL/);
+check("HTTP connector requires an explicit relay", true);
+assert.throws(() => startHttpServer({ relayUrl: "ws://relay.invalid", store }), /require wss/);
+check("insecure non-loopback relay rejected before serving HTTP", true);
 const alice = store.addKey("alice");
 const bob = store.addKey("bob");
 

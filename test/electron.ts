@@ -36,9 +36,10 @@ s.after(async () => {
 await s.run(async () => {
   await tech.connectLocalDriver({ launch: false, waitMs: 30_000 });
   // 1.
-  const o = await tech.call("open_app", { target: "code", args: `--new-window --skip-welcome --skip-release-notes --disable-workspace-trust --user-data-dir "${path.join(work, "data")}" --extensions-dir "${path.join(work, "ext")}" "${file}"`, electron: true, timeoutSec: 30, after: "none" });
+  const o = await tech.call("open_app", { target: process.env.ASCTRL_ELECTRON_TEST_EXE || "code", args: `--new-window --disable-updates --disable-extensions --skip-welcome --skip-release-notes --disable-workspace-trust --user-data-dir "${path.join(work, "data")}" --extensions-dir "${path.join(work, "ext")}" "${file}"`, electron: true, timeoutSec: 30, after: "none" });
   W = (o.data as { handle?: number } | undefined)?.handle;
   say(o.ok && /worked through their pages/.test(o.text ?? ""), `VS Code started with a debugging port: ${first(o.text ?? o.error)}`);
+  if (!W) throw new Error("The launched fixture returned no window handle");
   await tech.call("wait_for", { appears: "hello.txt", window: W, timeoutSec: 20, after: "none" });
 
   // 2.

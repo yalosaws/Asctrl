@@ -7,15 +7,16 @@
 //   --tools  full for an older checkout (--root) whose MCP server lists every tool by name; otherwise the five tools
 //   --root   another checkout (its MCP server and its release driver), e.g. main for the v0.2 numbers
 //   --popups every Nth task gets an unexpected popup in the middle of its work (test/p0/popup.ps1, "Update
-//            available"), the experiment of docs/architecture-v2.md section 7: the summary compares those tasks
+//            available"): the summary compares those tasks
 //   --dry    no model: only sets up, checks and cleans up every task (all should fail, each for a clear reason)
 // Takes the computer over for the whole run (about 40 tasks, a few minutes each): leave it alone.
 // Results: test/out/p0-<time>.jsonl, and a summary per area at the end.
 
 import { driverExecutable, fixtureDirectory, owned } from "../fixtures.ts";
 import { spawn, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, appendFileSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, appendFileSync, statSync } from "node:fs";
+import { release, tmpdir } from "node:os";
 import path from "node:path";
 import { site } from "./site.ts";
 import { TASKS, prepare, ps, type Area } from "./tasks.ts";
@@ -121,7 +122,7 @@ function agentRun(claude: string, prompt: string, cwd: string, mcpConfig: string
         }
       }
     });
-    p.on("exit", () => {
+    p.on("close", () => {
       clearTimeout(timer);
       if (!ids.size && err) last = `claude failed: ${err.trim().split("\n").slice(-3).join(" ")}`;
       const answer = [...last.matchAll(/ANSWER:\s*(.+)/g)].pop()?.[1]?.trim() ?? "";
@@ -147,21 +148,42 @@ function closeOwnedBrowser(profile: string, parentPid: number) {
 // ---------- Run
 const exe = driverExecutable(root);
 if (!existsSync(exe)) throw new Error(`no release driver at ${exe}`);
+const claude = dry ? "" : findClaude();
+const tasks = TASKS.filter((t) => !only || only.some((o) => t.id.startsWith(o) || t.area === o));
+if (!tasks.length) throw new Error("No benchmark tasks match --only");
 const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const base = fixtureDirectory(path.join(tmpdir(), `asctrl-p0-${stamp}-`));
 const localFile = path.join(base, "local.json");
 process.env.ASCTRL_LOCAL_FILE = localFile;
 // Programs that work are kept as skills by themselves: in a file of the test's own, not the computer's
-process.env.ASCTRL_SKILLS_FILE ??= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
+process.env.ASCTRL_SKILLS_FILE ||= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
 const mcpConfig = path.join(base, "mcp.json");
-writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { asctrl: { command: "node", args: [path.join(root, "src/console/mcp-server.ts")], env: { RELAY_URL: "ws://127.0.0.1:1", ASCTRL_LOCAL_FILE: localFile, TECH_NAME: "P0", ASCTRL_TOOLS: surface, ASCTRL_TOOLS_DENY: NO.join(","), ASCTRL_SKILLS_FILE: process.env.ASCTRL_SKILLS_FILE ?? "" } } } }));
+// Exercise the shipped runtime and controller when benchmarking an extracted portable driver.
+const besideDriver = path.resolve(path.dirname(exe), "..");
+const portable = path.basename(path.dirname(exe)) === "driver" && existsSync(path.join(besideDriver, "runtime/node.exe"));
+const controller = path.join(portable ? besideDriver : root, "src/console/mcp-server.ts");
+const node = portable ? path.join(besideDriver, "runtime/node.exe") : process.execPath;
+const legacy = root !== here && !portable;
+writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { asctrl: { command: node, args: [controller], env: {
+  RELAY_URL: legacy ? "ws://127.0.0.1:1" : "", ASCTRL_LOCAL_FILE: localFile, TECH_NAME: "P0",
+  ASCTRL_TOOLS: surface, ASCTRL_TOOLS_DENY: NO.join(","), ASCTRL_SKILLS_FILE: process.env.ASCTRL_SKILLS_FILE ?? "",
+} } } }));
 mkdirSync(path.join(here, "test/out"), { recursive: true });
 const out = path.join(here, `test/out/p0-${stamp}.jsonl`);
+const metadata = {
+  started: new Date().toISOString(), platform: process.platform, arch: process.arch, osRelease: release(),
+  node: process.version, driverSha256: createHash("sha256").update(readFileSync(exe)).digest("hex"),
+  portable, controllerSha256: createHash("sha256").update(readFileSync(controller)).digest("hex"),
+  model: model ?? "client default", tools: surface, dry, turns: Number(turns), popupEvery,
+  taskIds: tasks.map((t) => t.id),
+};
+writeFileSync(out.replace(/\.jsonl$/, ".meta.json"), JSON.stringify(metadata, null, 2));
 const browserProfile = path.join(base, "browser-profile");
-const driver = owned(() => spawn(exe, ["--relay", "ws://127.0.0.1:1"], { stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, ASCTRL_BROWSER_PROFILE: browserProfile } }));
+const driver = owned(() => spawn(exe, legacy ? ["--relay", "ws://127.0.0.1:1"] : [], {
+  stdio: ["ignore", "ignore", "inherit"],
+  env: { ...process.env, ASCTRL_RELAY_URL: "", ASCTRL_TOOLS_DENY: NO.join(","), ASCTRL_BROWSER_PROFILE: browserProfile },
+}));
 const web = await site();
-const claude = dry ? "" : findClaude();
-const tasks = TASKS.filter((t) => !only || only.some((o) => t.id.startsWith(o) || t.area === o));
 console.log(`${tasks.length} task(s), driver ${path.relative(here, exe) || exe}${dry ? ", dry run" : `, ${claude}`}\nresults: ${out}\n`);
 
 const results: Result[] = [];
@@ -204,12 +226,28 @@ try {
     } catch (e) {
       why = (e as Error).message;
     }
+    if (!dry && t.area === "office") {
+      try {
+        execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "close-office.ps1"), "-Fixture", base], { timeout: 10_000, stdio: "pipe" });
+      } catch {
+        console.warn(`Could not close all saved Office fixtures after ${t.id}`);
+      }
+    }
     if (/Not logged in|Invalid API key|run \/login/i.test(r.reply)) {
       throw new Error(`Claude Code is not signed in ("${r.reply.trim()}"). Sign in once in a terminal (run ${claude}, then /login), or set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (from: claude setup-token)`);
+    }
+    // Some subscription-limit responses are reported as successful one-turn model invocations.
+    if (!dry && /^(?:you(?:'|’)ve hit your (?:[\d-]+hour|weekly|session|usage) limit|usage limit reached|you're out of extra usage)/im.test(r.reply.trim())) {
+      const interrupted = out.replace(/\.jsonl$/, ".interrupted.json");
+      writeFileSync(interrupted, JSON.stringify({ reason: "model_quota", task: t.id, completed: results.length, message: r.reply.trim() }, null, 2));
+      throw new Error(`Model quota interrupted ${t.id} after ${results.length} completed tasks. ${r.reply.trim()} See ${interrupted}`);
     }
     const res: Result = { id: t.id, area: t.area, ok: !why, why, ...r, ...(pop ? { popup: pop } : {}) };
     results.push(res);
     appendFileSync(out, JSON.stringify(res) + "\n");
+    if (!dry && !r.turns && !Object.keys(r.tools).length && (r.stop !== "success" || !r.answer)) {
+      throw new Error(`Model runner returned before attempting ${t.id}: ${r.reply || r.stop}. See ${out}`);
+    }
     const tok = r.tokens.input + r.tokens.cacheWrite + r.tokens.cacheRead + r.tokens.output;
     console.log(`${res.ok ? "✓" : "✗"} ${(t.id + (pop?.shown ? (pop.dismissed ? " +popup" : " +POPUP") : "")).padEnd(20)} ${(r.ms / 1000).toFixed(0).padStart(4)} s ${String(r.calls).padStart(3)} calls ${String(Math.round(tok / 1000)).padStart(5)}k tok  ${res.ok ? r.answer.slice(0, 50) : why.slice(0, 90)}${r.stop !== "success" && r.stop !== "dry" ? ` [${r.stop}]` : ""}`);
   }
@@ -242,4 +280,5 @@ popups: ${popped.filter((r) => r.popup!.dismissed).length}/${popped.length} dism
 const toolTotals: Record<string, number> = {};
 for (const r of results) for (const [k, v] of Object.entries(r.tools)) toolTotals[k] = (toolTotals[k] ?? 0) + v;
 console.log(`\ntools: ${Object.entries(toolTotals).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}`);
+process.exitCode = results.some((r) => dry ? r.ok : !r.ok) ? 1 : 0;
 setTimeout(() => process.exit(), 300);

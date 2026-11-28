@@ -35,19 +35,35 @@ export function readLocalInfo(): LocalInfo | null {
   }
 }
 
-/** The driver exe to start when none is running: ASCTRL_DRIVER_EXE, the one that last ran here, or this repo's build */
+/** Prefer an explicit or previously used driver, then the one distributed beside this controller. */
 export function findDriverExe(last?: string): string | null {
   const root = path.resolve(import.meta.dirname, "../..");
   const candidates = [
     process.env.ASCTRL_DRIVER_EXE,
     last,
+    path.join(root, "driver/asctrl-agent.exe"),
     path.join(root, "agent-app/src-tauri/target/release/asctrl-agent.exe"),
     path.join(root, "agent-app/src-tauri/target/debug/asctrl-agent.exe"),
+    process.platform === "win32" && process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, "Asctrl", "asctrl-agent.exe")
+      : undefined,
   ];
   return candidates.find((p): p is string => !!p && existsSync(p)) ?? null;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function validateRelayUrl(address: string): URL {
+  const url = new URL(address);
+  const loopback = url.hostname === "localhost" || url.hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(url.hostname);
+  if (url.protocol !== "wss:" && !(url.protocol === "ws:" && loopback)) {
+    throw new Error("Remote relays require wss:// with a trusted certificate");
+  }
+  if (!url.hostname || url.username || url.password || url.hash) {
+    throw new Error("Use a relay URL with a hostname and no embedded credentials or fragment");
+  }
+  return url;
+}
 
 export class TechClient {
   private ws?: WebSocket;
@@ -60,13 +76,13 @@ export class TechClient {
   /** Pid of the local driver we are connected to */
   localPid = 0;
 
-  private relayUrl: string;
+  private relayUrl?: string;
   /** Shown to the user on the computer's consent card */
   techName: string;
   private token?: string;
 
-  constructor(relayUrl: string, techName = "Technician", token?: string) {
-    this.relayUrl = relayUrl;
+  constructor(relayUrl?: string, techName = "Technician", token?: string) {
+    this.relayUrl = relayUrl?.trim();
     this.techName = techName;
     this.token = token;
   }
@@ -77,11 +93,8 @@ export class TechClient {
 
   /** Connect through the relay to the computer showing `code` */
   async connect(code: string, timeoutMs = 120_000): Promise<string> {
-    const url = new URL(this.relayUrl);
-    const loopback = url.hostname === "localhost" || url.hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(url.hostname);
-    if (url.protocol !== "wss:" && !(url.protocol === "ws:" && loopback)) {
-      throw new Error("Remote relays require wss:// with a trusted certificate");
-    }
+    if (!this.relayUrl) throw new Error("Remote access needs your own relay. Set RELAY_URL on the controller and ASCTRL_RELAY_URL on the driver, or use connect without a code for local control.");
+    validateRelayUrl(this.relayUrl);
     return this.open(this.relayUrl, { type: "tech_hello", code, techName: this.techName, token: this.token }, timeoutMs, false);
   }
 

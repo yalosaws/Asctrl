@@ -22,12 +22,16 @@ import { pathToFileURL } from "node:url";
 import { Suite, brief, prog, root } from "./desk.ts";
 import type { ObserveData } from "../src/shared/protocol.ts";
 
-const s = new Suite("Programs", { bench: true });
+const s = new Suite("Programs", { bench: true, env: { ASCTRL_TOOLS_DENY: "disk_usage" } });
 const { tech, say } = s;
 const submitted = async () => /Submitted: \w*/.exec((await tech.call("observe", { window: "Asctrl Bench", query: "Submitted" })).text ?? "")?.[0] ?? "";
 
 await s.run(async () => {
   const B = (await s.connect())!;
+  const disabled = await tech.call("disk_usage", {});
+  say(!disabled.ok && disabled.error?.includes("disabled on this driver") === true, "the driver enforces its disabled tools");
+  const nested = await tech.call("exec", { script: "return attempt('disk_usage', {}).error;", learn: false });
+  say(nested.ok && nested.text?.includes("disabled on this driver") === true, "a program uses the same tool restrictions");
   await tech.call("focus_window", { window: B, after: "none" });
 
   // 1. Rows in one call

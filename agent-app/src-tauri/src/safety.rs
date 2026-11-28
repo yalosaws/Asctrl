@@ -187,7 +187,7 @@ pub fn record(tool: &str, args: &Value, l: Level, out: &Output, elapsed: std::ti
     });
     let Some(base) = std::env::var_os("LOCALAPPDATA") else { return };
     let dir = std::path::PathBuf::from(base).join("Asctrl");
-    let file = std::env::var_os("ASCTRL_ACTION_LOG").map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("actions.log"));
+    let file = std::env::var_os("ASCTRL_ACTION_LOG").filter(|path| !path.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("actions.log"));
     let _ = std::fs::create_dir_all(file.parent().unwrap_or(&dir));
     // Kept to about 20 MB: the older half moves aside
     static LOG_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());

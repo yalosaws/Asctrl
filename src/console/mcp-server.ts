@@ -11,23 +11,12 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { TechClient } from "./tech-client.ts";
 import { Runner, STEP_TOOLS } from "./run.ts";
-import { DEFAULT_RELAY_URL, type AdminData, type ProgramData, type ToolName, type ToolResult } from "../shared/protocol.ts";
+import type { AdminData, ProgramData, ToolName, ToolResult } from "../shared/protocol.ts";
 
-/**
- * The relay token normally arrives via RELAY_TOKEN (expanded from ASCTRL_RELAY_TOKEN in .mcp.json).
- * A GUI app launched before the variable was set keeps a stale environment, so the expansion is empty.
- * Fall back to a gitignored .env next to package.json, then to the Windows user environment in the registry.
- */
+/** GUI agents can inherit an older environment than the Windows user profile. */
 function resolveRelayToken(): string | undefined {
   const fromEnv = process.env.RELAY_TOKEN || process.env.ASCTRL_RELAY_TOKEN;
   if (fromEnv) return fromEnv;
-  try {
-    const envFile = path.resolve(import.meta.dirname, "../../.env");
-    if (existsSync(envFile)) {
-      process.loadEnvFile(envFile);
-      if (process.env.ASCTRL_RELAY_TOKEN) return process.env.ASCTRL_RELAY_TOKEN;
-    }
-  } catch {}
   if (process.platform === "win32") {
     try {
       const out = execFileSync("reg", ["query", "HKCU\\Environment", "/v", "ASCTRL_RELAY_TOKEN"], {
@@ -1034,7 +1023,19 @@ export function createAsctrlServer({ link, hosted = false, iconBaseUrl }: Server
   return publish();
 }
 
+export function createLocalLink(): Link {
+  const envFile = path.resolve(import.meta.dirname, "../../.env");
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  const relay = process.env.RELAY_URL?.trim();
+  return newLink(new TechClient(relay, process.env.TECH_NAME ?? "AI", relay ? resolveRelayToken() : undefined));
+}
+
 if (import.meta.main) {
-  const client = new TechClient(process.env.RELAY_URL ?? DEFAULT_RELAY_URL, process.env.TECH_NAME ?? "AI", resolveRelayToken());
-  await createAsctrlServer({ link: newLink(client) }).connect(new StdioServerTransport());
+  const link = createLocalLink();
+  const server = createAsctrlServer({ link });
+  process.stdin.once("end", () => {
+    link.client.disconnect();
+    void server.close();
+  });
+  await server.connect(new StdioServerTransport());
 }

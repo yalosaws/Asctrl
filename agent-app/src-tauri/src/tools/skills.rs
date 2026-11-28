@@ -1,4 +1,4 @@
-//! Skills: programs that worked, kept to be run again without planning (see docs/architecture-v2.md, L4).
+//! Skills: programs that worked, kept to be run again without planning.
 //!
 //! A program sent with exec and `learn: { name, description }` that ends well is kept as a skill: its script
 //! (already written over `args`, so its parameters are the names of the args it was given; their values are not
@@ -61,7 +61,7 @@ fn now() -> u64 {
 }
 
 fn file() -> std::path::PathBuf {
-    if let Ok(p) = std::env::var("ASCTRL_SKILLS_FILE") {
+    if let Some(p) = std::env::var_os("ASCTRL_SKILLS_FILE").filter(|path| !path.is_empty()) {
         return p.into();
     }
     let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| std::env::var("USERPROFILE").unwrap_or_default());
@@ -482,6 +482,8 @@ mod tests {
     fn learning_again_replaces_and_keeps_the_record() {
         let f = std::env::temp_dir().join(format!("asctrl-skills-test-{}.json", std::process::id()));
         // SAFETY: tests in this module are the only ones that read ASCTRL_SKILLS_FILE
+        unsafe { std::env::set_var("ASCTRL_SKILLS_FILE", "") };
+        assert!(file().ends_with(std::path::Path::new("Asctrl").join("skills.json")));
         unsafe { std::env::set_var("ASCTRL_SKILLS_FILE", &f) };
         let _ = std::fs::remove_file(&f);
         assert_eq!(learn(Skill { name: "Fill".into(), script: "v1".into(), ..Default::default() }), Ok(false));

@@ -7,13 +7,21 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc;
 
+fn restart_args(code: &str) -> String {
+    let mut args = format!("--code {code}");
+    if let Some(url) = relay_url().and_then(|raw| tauri::Url::parse(&raw).ok()) {
+        args.push_str(&format!(" --relay \"{url}\""));
+    }
+    args
+}
+
 /// Restart this program as administrator, keeping the same code. Shows a UAC prompt; returns false if the user clicks "No".
 fn relaunch_elevated(code: &str) -> bool {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, w};
     let Ok(exe) = std::env::current_exe() else { return false };
-    let params = format!("--code {code} --relay \"{}\"", relay_url());
+    let params = restart_args(code);
     let r = unsafe { ShellExecuteW(None, w!("runas"), &HSTRING::from(exe.as_os_str()), &HSTRING::from(params), PCWSTR::null(), SW_SHOWNORMAL) };
     r.0 as isize > 32
 }
@@ -42,7 +50,7 @@ fn arm_resume(code: &str) -> Result<(), String> {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
     use windows::core::HSTRING;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let cmd = format!("\"{}\" --code {code} --relay \"{}\"", exe.display(), relay_url());
+    let cmd = format!("\"{}\" {}", exe.display(), restart_args(code));
     let data: Vec<u16> = cmd.encode_utf16().chain([0]).collect();
     let r = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(RUN_ONCE), &HSTRING::from(RUN_ONCE_NAME), REG_SZ.0, Some(data.as_ptr() as *const _), (data.len() * 2) as u32) };
     if r.is_ok() { Ok(()) } else { Err(format!("Failed to write the startup entry: {r:?}")) }

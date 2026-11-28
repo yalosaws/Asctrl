@@ -401,7 +401,7 @@ fn program_expired() -> bool {
 }
 
 /// A call's reply says when it waited for the person at the computer
-fn note_yield(out: &mut Output) {
+fn note_yield(out: &mut Output, tool: &str, args: &Value) {
     let id = fx::call_id();
     let waited = {
         let mut y = YIELDED.lock().unwrap();
@@ -409,6 +409,12 @@ fn note_yield(out: &mut Output) {
         i.map(|i| y.remove(i).1)
     };
     if let Some(w) = waited {
+        // Clipboard readers may copy this value back verbatim. Keep timing outside the payload.
+        if out.ok && tool == "clipboard" && args.get("text").and_then(Value::as_str).is_none() {
+            let data = out.data.get_or_insert_with(|| serde_json::json!({}));
+            data["waitedForUserMs"] = serde_json::json!(w.as_millis() as u64);
+            return;
+        }
         let note = format!(" (It first waited {:.1} s for the person at the computer to stop using the mouse and keyboard.)", w.as_secs_f64());
         match (&mut out.text, &mut out.error) {
             (Some(t), _) => t.push_str(&note),
@@ -552,6 +558,14 @@ async fn shoot_in(hwnd: Option<isize>, area: capture::Area, max_width: i32) -> R
 
 type BoxedRun<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Output> + Send + 'a>>;
 
+pub(crate) fn tool_disabled(tool: &str) -> bool {
+    static DENIED: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        std::env::var("ASCTRL_TOOLS_DENY").unwrap_or_default().split(',').map(str::trim)
+            .filter(|name| !name.is_empty()).map(str::to_owned).collect()
+    });
+    DENIED.iter().any(|name| name == tool)
+}
+
 /// Run a tool. One that asks to be recovered (`recover: {kind, late}`, as a plan's runner asks when it tries a step
 /// again) is, as a program's step would be: its miss comes back with the candidates to choose among.
 pub async fn run(ctx: &Ctx, tool: &str, args: &Value) -> Output {
@@ -568,6 +582,7 @@ fn run_tool<'a>(ctx: &'a Ctx, tool: &'a str, args: &'a Value) -> BoxedRun<'a> {
         // What it does to the world, for the action log
         if session_over() { return fail(SESSION_OVER); }
         if program_expired() { return fail("The program timed out"); }
+        if tool_disabled(tool) { return fail(format!("Tool disabled on this driver: {tool}")); }
         let started = std::time::Instant::now();
         let (level, _) = crate::safety::level(tool, args);
         let mut out = match watch_arg(ctx, args) {
@@ -575,7 +590,7 @@ fn run_tool<'a>(ctx: &'a Ctx, tool: &'a str, args: &'a Value) -> BoxedRun<'a> {
             Ok(Some(area)) => WATCH.scope(area, dispatch(ctx, tool, args)).await,
             Ok(None) => dispatch(ctx, tool, args).await,
         };
-        note_yield(&mut out);
+        note_yield(&mut out, tool, args);
         crate::safety::record(tool, args, level, &out, started.elapsed());
         out
     })
@@ -711,6 +726,18 @@ pub fn fx_after(ctx: &Ctx, tool: &str, before: &Value, out: &Output) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn clipboard_read_after_user_input_returns_the_original_text() {
+        let id = "clipboard-yield-test".to_string();
+        YIELDED.lock().unwrap().push((id.clone(), Duration::from_millis(300)));
+        fx::CALL_ID.scope(id, async {
+            let mut out = text("  original\n".into());
+            note_yield(&mut out, "clipboard", &serde_json::json!({}));
+            assert_eq!(out.text.as_deref(), Some("  original\n"));
+            assert_eq!(out.data.unwrap()["waitedForUserMs"], 300);
+        }).await;
+    }
 
     #[tokio::test]
     async fn a_long_wait_on_another_thread_ends_with_its_session() {

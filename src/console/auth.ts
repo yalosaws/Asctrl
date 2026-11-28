@@ -27,6 +27,20 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const secret = (prefix: string) => prefix + randomBytes(32).toString("base64url");
 const now = () => Math.floor(Date.now() / 1000);
 
+/** A short-lived Windows file handle can prevent replacement even after the writer lock was acquired. */
+function commitStore(temp: string, destination: string) {
+  for (let retry = 0; ; retry++) {
+    try {
+      renameSync(temp, destination);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== "win32" || retry >= 6 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * 2 ** retry);
+    }
+  }
+}
+
 interface KeyRecord {
   id: string;
   name: string;
@@ -99,7 +113,7 @@ export class AuthStore {
       const tmp = this.file + "." + randomUUID() + ".tmp";
       try {
         writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600, flag: "wx" });
-        renameSync(tmp, this.file);
+        commitStore(tmp, this.file);
       } finally {
         rmSync(tmp, { force: true });
       }

@@ -29,31 +29,45 @@ fn ws_config() -> WebSocketConfig {
     WebSocketConfig::default().max_message_size(Some(64 << 20)).max_frame_size(Some(64 << 20))
 }
 
-/// Relay URL: command-line flag > environment variable > relay.txt next to the exe > compile-time value >
-/// local relay
-pub fn relay_url() -> String {
+/// Remote access is opt-in on the machine being controlled.
+pub fn relay_url() -> Option<String> {
     if let Some(u) = crate::arg("--relay").or_else(|| std::env::var("ASCTRL_RELAY_URL").ok()) {
-        return u;
+        return Some(u.trim().to_owned()).filter(|s| !s.is_empty());
     }
-    if let Some(u) = std::env::current_exe()
+    std::env::current_exe()
         .ok()
         .and_then(|p| std::fs::read_to_string(p.with_file_name("relay.txt")).ok())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-    {
-        return u;
-    }
-    option_env!("ASCTRL_RELAY_URL").unwrap_or("ws://127.0.0.1:8787").to_string()
 }
 
 fn checked_relay_url(raw: String) -> Result<String, String> {
     let url = tauri::Url::parse(&raw).map_err(|_| "Invalid relay URL")?;
+    if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
+        return Err("Use a relay URL with a hostname and no embedded credentials or fragment".into());
+    }
     let loopback = url.host_str().is_some_and(|h| h == "localhost" || h.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()));
     if url.scheme() == "wss" || (url.scheme() == "ws" && loopback) {
         Ok(raw)
     } else {
         Err("Remote relays require wss:// with a trusted certificate".into())
     }
+}
+
+/// An explicitly configured private relay can use its own CA without changing system-wide trust.
+fn relay_tls() -> Result<Option<tokio_tungstenite::Connector>, String> {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let Some(path) = std::env::var_os("ASCTRL_RELAY_CA_FILE").filter(|p| !p.is_empty()) else { return Ok(None) };
+    let certificates = CertificateDer::pem_file_iter(path).map_err(|e| format!("Cannot open relay CA file: {e}"))?;
+    let mut roots = rustls::RootCertStore::empty();
+    for certificate in certificates {
+        roots.add(certificate.map_err(|e| format!("Invalid relay CA certificate: {e}"))?).map_err(|e| format!("Invalid relay CA certificate: {e}"))?;
+    }
+    if roots.is_empty() {
+        return Err("Relay CA file contains no PEM certificates".into());
+    }
+    let config = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+    Ok(Some(tokio_tungstenite::Connector::Rustls(config.into())))
 }
 
 // ---- Running a call ----
@@ -99,6 +113,9 @@ pub fn reply_text(tx: &mpsc::UnboundedSender<String>, id: &str, ok: bool, msg: &
 fn dispatch(app: &AppHandle, tx: &mpsc::UnboundedSender<String>, msg: &Value) {
     let s = |k: &str| msg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let (id, tool) = (s("id"), s("tool"));
+    if tools::tool_disabled(&tool) {
+        return reply_text(tx, &id, false, &format!("Tool disabled on this driver: {tool}"));
+    }
     let args = msg.get("args").cloned().unwrap_or(json!({}));
     let (app, tx) = (app.clone(), tx.clone());
     let Ok(call) = app.state::<AgentState>().ctx.calls.clone().try_read_owned() else {
@@ -142,9 +159,21 @@ fn dispatch(app: &AppHandle, tx: &mpsc::UnboundedSender<String>, msg: &Value) {
 // ---- Relay ----
 
 pub async fn relay_loop(app: AppHandle) {
+    let Some(raw) = relay_url() else {
+        set_relay(&app, RelayState::LocalOnly);
+        return;
+    };
+    let url = match checked_relay_url(raw) {
+        Ok(url) => url,
+        Err(e) => return set_relay(&app, RelayState::Offline(e)),
+    };
+    let tls = match relay_tls() {
+        Ok(tls) => tls,
+        Err(e) => return set_relay(&app, RelayState::Offline(e)),
+    };
     loop {
         set_relay(&app, RelayState::Connecting);
-        if let Err(e) = relay_once(&app).await {
+        if let Err(e) = relay_once(&app, &url, tls.clone()).await {
             set_relay(&app, RelayState::Offline(e));
         }
         detach(&app, Via::Relay).await;
@@ -157,9 +186,9 @@ fn set_relay(app: &AppHandle, s: RelayState) {
     publish(app);
 }
 
-async fn relay_once(app: &AppHandle) -> Result<(), String> {
+async fn relay_once(app: &AppHandle, url: &str, tls: Option<tokio_tungstenite::Connector>) -> Result<(), String> {
     let st = app.state::<AgentState>();
-    let (ws, _) = tokio_tungstenite::connect_async_with_config(checked_relay_url(relay_url())?, Some(ws_config()), true).await.map_err(|e| e.to_string())?;
+    let (ws, _) = tokio_tungstenite::connect_async_tls_with_config(url, Some(ws_config()), true, tls).await.map_err(|e| e.to_string())?;
     let (mut sink, mut stream) = ws.split();
 
     // Every outgoing message goes through this channel so reads and writes never block each other.

@@ -1,4 +1,4 @@
-# An unexpected popup, for the P0 benchmark's --popups switch (docs/architecture-v2.md section 7): a small window
+# An unexpected popup, for the P0 benchmark's --popups switch: a small window
 # that comes up in front of the work in the middle of a task, like an update notice, and waits to be dismissed.
 # "Later" or the close box dismiss it; it goes by itself after -Seconds.
 param([int]$Seconds = 120)

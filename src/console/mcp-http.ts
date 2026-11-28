@@ -20,9 +20,8 @@ import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from "@modelconte
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { createAsctrlServer, newLink, ICON_DIR, ICON_SIZES, type Link } from "./mcp-server.ts";
-import { TechClient } from "./tech-client.ts";
+import { TechClient, validateRelayUrl } from "./tech-client.ts";
 import { AsctrlOAuthProvider, AuthStore, callerOf, defaultStoreFile } from "./auth.ts";
-import { DEFAULT_RELAY_URL } from "../shared/protocol.ts";
 
 interface Session {
   transport: StreamableHTTPServerTransport;
@@ -57,7 +56,9 @@ export function startHttpServer(opts: HttpOptions = {}) {
   const host = opts.host ?? process.env.HOST ?? "127.0.0.1";
   const publicUrl = new URL(opts.publicUrl ?? process.env.PUBLIC_URL ?? `http://localhost:${port}`);
   const mcpUrl = new URL("/mcp", publicUrl);
-  const relayUrl = opts.relayUrl ?? process.env.RELAY_URL ?? DEFAULT_RELAY_URL;
+  const relayUrl = (opts.relayUrl ?? process.env.RELAY_URL)?.trim();
+  if (!relayUrl) throw new Error("Set RELAY_URL to your self-hosted relay before starting the HTTP connector.");
+  const relayOrigin = validateRelayUrl(relayUrl).origin;
   const relayToken = opts.relayToken ?? process.env.RELAY_TOKEN ?? process.env.ASCTRL_RELAY_TOKEN;
   const idleMs = opts.idleMs ?? Number(process.env.SESSION_IDLE_MIN ?? 120) * 60_000;
   const perKey = opts.sessionsPerKey ?? Number(process.env.SESSIONS_PER_KEY ?? 20);
@@ -213,7 +214,7 @@ export function startHttpServer(opts: HttpOptions = {}) {
   sweep.unref();
 
   const http = app.listen(port, host, () => {
-    log(`listening on http://${host}:${port}, public at ${mcpUrl.href}; relay ${relayUrl}${relayToken ? " (token)" : ""}; keys in ${store.file}`);
+    log(`listening on http://${host}:${port}, public at ${mcpUrl.href}; relay ${relayOrigin}${relayToken ? " (token)" : ""}; keys in ${store.file}`);
   });
   /** Ends every session (and its computer connection), then the listener; open event streams would hold it up */
   const close = () =>

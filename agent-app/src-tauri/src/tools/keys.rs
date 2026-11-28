@@ -46,12 +46,12 @@ pub(super) fn clipboard_release() {
 /// have arrived) — in the background: the reply does not wait for it, and the next action does (see `acting`).
 /// If someone else put something new on the clipboard in the meantime, it is theirs and is left alone.
 fn paste(t: &str, saved: Option<String>, previous: u32) -> Result<(), String> {
-    let serial = winmgr::replace_clipboard(Some(t), Some(previous))?;
+    let marker = winmgr::begin_clipboard_paste(t, previous)?;
     let r = input::press_keys("ctrl+v");
     let (now, wait) = std::sync::mpsc::channel::<()>();
     let thread = std::thread::spawn(move || {
         let _ = wait.recv_timeout(PASTE_GRACE);
-        let _ = winmgr::replace_clipboard(saved.as_deref(), Some(serial));
+        let _ = winmgr::restore_clipboard(saved.as_deref(), &marker);
     });
     *RESTORING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Restore { thread, now });
     r

@@ -3,7 +3,7 @@
 //! or changes its title; each becomes an event with a sequence number. Instead of looking every so often whether
 //! something has changed, a wait asks for the events after the last one it saw and sleeps until there are some.
 //!
-//! It is the first part of the driver's own picture of the computer (see docs/architecture-v2.md, L0): kept up
+//! It is the first part of the driver's own picture of the computer: kept up
 //! by the computer telling us, not by looking again. What it can't tell (the inside of a window, the pixels) is
 //! still read the usual way. `ASCTRL_NO_EVENTS=1` turns it off, and every user falls back to looking every so
 //! often, as before.

@@ -1,18 +1,72 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { WebSocketServer } from "ws";
 import { AuthStore } from "../src/console/auth.ts";
 import { Runner, normalizeStep, translate, validate } from "../src/console/run.ts";
 import { TechClient } from "../src/console/tech-client.ts";
+
+test("remote access requires an explicitly configured relay", async () => {
+  await assert.rejects(new TechClient().connect("123456"), /your own relay/);
+});
 
 test("remote relay connections require TLS before opening a socket", async () => {
   const client = new TechClient("ws://relay.invalid:8787");
   await assert.rejects(client.connect("123456"), /require wss/);
   await assert.rejects(new TechClient("invalid").connect("123456"), /Invalid URL/);
+  await assert.rejects(new TechClient("wss://user@relay.invalid/").connect("123456"), /embedded credentials/);
+});
+
+test("JSON lines exposes the MCP schemas and keeps one local connection until EOF", { timeout: 12_000 }, async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "asctrl-jsonl-"));
+  const driver = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  let connections = 0;
+  try {
+    await once(driver, "listening");
+    const address = driver.address();
+    assert.ok(address && typeof address !== "string");
+    const file = path.join(directory, "local.json");
+    writeFileSync(file, JSON.stringify({ port: address.port, token: "fixture-token", pid: process.pid }));
+    driver.on("connection", (ws) => {
+      connections++;
+      ws.on("message", (raw) => {
+        const m = JSON.parse(raw.toString());
+        if (m.type === "local_hello" && m.token === "fixture-token") {
+          ws.send(JSON.stringify({ type: "paired", hostname: "FIXTURE", protocol: 2 }));
+        } else if (m.type === "call") {
+          ws.send(JSON.stringify({ type: "result", id: m.id, ok: true, text: "fixture observation" }));
+        }
+      });
+    });
+    const bridge = spawn(process.execPath, [path.resolve(import.meta.dirname, "../src/console/jsonl.ts")], {
+      cwd: directory, env: { ...process.env, ASCTRL_LOCAL_FILE: file, ASCTRL_NO_LAUNCH: "1", RELAY_URL: "" },
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    try {
+      const chunks: Buffer[] = [];
+      bridge.stdout.on("data", (b: Buffer) => chunks.push(b));
+      const ended = once(bridge, "close");
+      bridge.stdin.end(["{", '{"op":"list"}', '{"op":"call","name":"connect"}',
+        '{"op":"call","name":"query","arguments":{"what":"observe"}}'].join("\n"));
+      assert.equal((await ended)[0], 0);
+      const [bad, list, connected, screen] = Buffer.concat(chunks).toString().trim().split("\n").map((line) => JSON.parse(line));
+      assert.equal(bad.ok, false);
+      assert.deepEqual(list.tools.map((t: { name: string }) => t.name).sort(), ["act", "connect", "exec", "query", "resume"]);
+      assert.equal(connected.ok, true);
+      assert.equal(screen.result.content[0].text, "fixture observation");
+      assert.equal(connections, 1);
+      assert.equal(driver.clients.size, 0);
+    } finally { bridge.kill(); }
+  } finally {
+    for (const ws of driver.clients) ws.terminate();
+    driver.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("independent writers preserve other keys and revocations", async () => {

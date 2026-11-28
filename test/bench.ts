@@ -8,7 +8,7 @@
 
 import { driverExecutable, owned } from "./fixtures.ts";
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { startRelay } from "../src/relay/server.ts";
@@ -28,7 +28,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const localFile = path.join(tmpdir(), `asctrl-bench-local-${process.pid}.json`);
 process.env.ASCTRL_LOCAL_FILE = localFile;
 // Programs that work are kept as skills by themselves: in a file of the test's own, not the computer's
-process.env.ASCTRL_SKILLS_FILE ??= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
+process.env.ASCTRL_SKILLS_FILE ||= path.join(tmpdir(), `asctrl-test-skills-${process.pid}.json`);
 
 // The driver also registers with a relay; give it a local one rather than the hosted one
 const relay = startRelay(PORT);
@@ -84,7 +84,7 @@ async function task(name: string, run: () => Promise<string | void>) {
   }
 }
 
-const folder = path.join(tmpdir(), `asctrl-bench-${Date.now() % 100000}`);
+const folder = mkdtempSync(path.join(tmpdir(), "asctrl-bench-"));
 const folderName = path.basename(folder);
 
 try {
@@ -106,25 +106,31 @@ try {
   });
 
   await task("Type 500 characters (mixed English / Chinese) into a named field", async () => {
-    const sample = "Quick brown fox 敏捷的狐狸 0123456789. ".repeat(20).slice(0, 500);
+    const marker = process.env.ASCTRL_TEST_CLIPBOARD;
+    const prefix = marker ? marker + ":" : "";
+    const sample = (prefix + "Quick brown fox 敏捷的狐狸 0123456789. ".repeat(20)).slice(0, 500);
     // Long text goes in through the clipboard, which must come out of it holding what it held
     const held = await tech.call("clipboard");
-    const mine = `what was on the clipboard ${Date.now()}`;
+    if (marker && (!held.ok || held.text !== marker)) {
+      const state = held.text?.includes(marker) ? "response contains extra text" : "fixture marker absent";
+      throw new Error(`Clipboard changed before the paste test (${state}, ${held.text?.length ?? 0} characters)`);
+    }
+    const mine = `${prefix}what was on the clipboard ${Date.now()}`;
     await call("clipboard", { text: mine });
     const notes = async () => (await call("read_text", { target: "Notes", window: WIN })).text.replace(/^Notes\n/, "").replace(/\r/g, "");
     const t = await call("type_text", { text: sample, target: "Notes", window: WIN, replace: true });
     const got = await notes();
     expect(got === sample, `typed text differs: got ${got.length} chars: ${JSON.stringify(got.slice(0, 90))}`);
     const clip = (await call("clipboard")).text.trim();
-    expect(clip === mine, `the clipboard was not put back: ${JSON.stringify(clip.slice(0, 60))}`);
+    expect(clip === mine, `clipboard restore failed: expected ${mine.length} chars, got ${clip.length}; still holds pasted text: ${clip === sample}`);
     // The same text again: the field reading it already proves nothing, so the paste must still get its time
     await call("type_text", { text: sample, target: "Notes", window: WIN, replace: true });
     await call("type_text", { text: sample.slice(0, 250), target: "Notes", window: WIN });
     const twice = await notes();
     expect(twice === sample + sample.slice(0, 250), `pasting again went wrong: ${twice.length} chars: ${JSON.stringify(twice.slice(0, 90))}`);
     expect((await call("clipboard")).text.trim() === mine, "the clipboard was not put back after pasting again");
-    // The benchmark borrowed the real clipboard: hand back the text it held
-    if (held.ok && held.text && !held.text.startsWith("[") && !held.text.startsWith("(")) await call("clipboard", { text: held.text });
+    // The wrapper restores every original format after its marker is verified.
+    if (!marker && held.ok && held.text && !held.text.startsWith("[") && !held.text.startsWith("(")) await call("clipboard", { text: held.text });
     return `(${Math.round((sample.length / t.ms) * 1000)} chars/s end to end)`;
   });
 

@@ -87,7 +87,7 @@ static CONN: Mutex<Option<Arc<Conn>>> = Mutex::new(None);
 static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub fn profile_dir() -> std::path::PathBuf {
-    if let Some(dir) = std::env::var_os("ASCTRL_BROWSER_PROFILE") { return dir.into(); }
+    if let Some(dir) = std::env::var_os("ASCTRL_BROWSER_PROFILE").filter(|path| !path.is_empty()) { return dir.into(); }
     let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| std::env::var("USERPROFILE").unwrap_or_default());
     std::path::Path::new(&base).join("Asctrl").join("browser")
 }

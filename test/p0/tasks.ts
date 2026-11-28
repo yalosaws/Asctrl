@@ -28,7 +28,8 @@ function part(file: string, entry: string): string {
   if (!existsSync(file)) throw new Error(`${path.basename(file)} was not saved`);
   // Opened sharing it with the program that saved it: Word and Excel keep the file open (and locked for writing)
   // while it is still on screen
-  return ps(`Add-Type -A System.IO.Compression; $f=[IO.File]::Open('${file}', 'Open', 'Read', 'ReadWrite'); $z=New-Object IO.Compression.ZipArchive($f, [IO.Compression.ZipArchiveMode]::Read); try { $e=$z.Entries | ? FullName -like '${entry}'; foreach($x in $e){ $r=New-Object IO.StreamReader($x.Open()); $r.ReadToEnd(); $r.Close() } } finally { $z.Dispose(); $f.Dispose() }`);
+  const quoted = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+  return ps(`Add-Type -A System.IO.Compression; $f=[IO.File]::Open(${quoted(file)}, 'Open', 'Read', 'ReadWrite'); $z=New-Object IO.Compression.ZipArchive($f, [IO.Compression.ZipArchiveMode]::Read); try { $e=$z.Entries | ? FullName -like ${quoted(entry)}; foreach($x in $e){ $r=New-Object IO.StreamReader($x.Open()); $r.ReadToEnd(); $r.Close() } } finally { $z.Dispose(); $f.Dispose() }`);
 }
 const plain = (xml: string) => xml.replace(/<w:tab\/>/g, "\t").replace(/<\/w:p>/g, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
 const norm = (s: string) => s.toLowerCase().replace(/[\s,]+/g, " ").trim();
@@ -56,12 +57,19 @@ function cells(file: string): Map<string, { v: string; f?: string }> {
   for (const m of sheet.matchAll(/<c r="([A-Z]+\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
     const inner = m[3] ?? "";
     const v = /<v>([^<]*)<\/v>/.exec(inner)?.[1] ?? plain(/<is>([\s\S]*?)<\/is>/.exec(inner)?.[1] ?? "");
-    const f = /<f[^>]*>([^<]*)<\/f>/.exec(inner)?.[1];
+    const f = /<f\b[^>]*>([^<]*)<\/f>/.exec(inner)?.[1] ?? (/<f\b[^>]*\bt="shared"[^>]*\/>/.test(inner) ? "shared" : undefined);
     out.set(m[1], { v: /t="s"/.test(m[2]) ? shared[Number(v)] : v, f });
   }
   return out;
 }
 const cell = (c: Map<string, { v: string; f?: string }>, r: string) => c.get(r)?.v ?? "";
+
+function slides(file: string): { title: string; bullets: string[] }[] {
+  if (!existsSync(file)) throw new Error(`${path.basename(file)} was not saved`);
+  const reader = path.join(import.meta.dirname, "presentation.ps1");
+  const output = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", reader, "-Path", file], { encoding: "utf8", timeout: 15_000 });
+  return JSON.parse(output.trim());
+}
 
 const SAVE = (c: Ctx, name: string) => `Save it as ${path.join(c.work, name)}`;
 
@@ -202,7 +210,10 @@ export const TASKS: Task[] = [
   {
     id: "o01-word-new", area: "office",
     prompt: (c) => `In Microsoft Word, create a new document whose first line is "Quarterly Report" and second line is "Sales grew by 12 percent." ${SAVE(c, "report.docx")}.`,
-    check: (c) => has(plain(part(path.join(c.work, "report.docx"), "word/document.xml")), "Quarterly Report", "Sales grew by 12 percent."),
+    check: (c) => {
+      const text = plain(part(path.join(c.work, "report.docx"), "word/document.xml").replace(/<w:(?:br|cr)\b[^>]*\/>/g, "\n")).trim();
+      return eq(text.split(/\r?\n/).slice(0, 2).join("\n"), "Quarterly Report\nSales grew by 12 percent.");
+    },
   },
   {
     id: "o02-word-bold", area: "office",
@@ -243,14 +254,14 @@ export const TASKS: Task[] = [
     prompt: (c) => `Open ${path.join(c.work, "sales.csv")} in Microsoft Excel. Add a column C with the header "Double" whose cells are formulas giving twice the Amount of each row. Save it as an Excel workbook: ${path.join(c.work, "sales.xlsx")}.`,
     check: (c) => {
       const x = cells(path.join(c.work, "sales.xlsx"));
-      return all(eq(cell(x, "C1"), "Double"), eq(["C2", "C3", "C4", "C5"].map((r) => cell(x, r)).join(","), "240,680,190,420"), x.get("C2")?.f ? true : "C2 is not a formula");
+      return all(eq(cell(x, "C1"), "Double"), eq(["C2", "C3", "C4", "C5"].map((r) => cell(x, r)).join(","), "240,680,190,420"), ["C2", "C3", "C4", "C5"].every((r) => !!x.get(r)?.f) ? true : "C2:C5 must all contain formulas");
     },
   },
   {
     id: "o07-excel-sort", area: "office",
     setup: (c) => writeFileSync(path.join(c.work, "scores.csv"), "Name,Score\nAna,71\nBen,93\nCal,58\nDee,88\nEve,64\n"),
     prompt: (c) => `Open ${path.join(c.work, "scores.csv")} in Microsoft Excel, sort the rows by Score from highest to lowest (keeping the header on top), and save it as ${path.join(c.work, "scores.xlsx")}.`,
-    check: (c) => { const x = cells(path.join(c.work, "scores.xlsx")); return eq([2, 3, 4, 5, 6].map((r) => cell(x, `A${r}`)).join(","), "Ben,Dee,Ana,Eve,Cal"); },
+    check: (c) => { const x = cells(path.join(c.work, "scores.xlsx")); return eq([1, 2, 3, 4, 5, 6].map((r) => cell(x, `A${r}`) + ":" + cell(x, `B${r}`)).join(","), "Name:Score,Ben:93,Dee:88,Ana:71,Eve:64,Cal:58"); },
   },
   {
     id: "o08-excel-sheet", area: "office",
@@ -265,16 +276,17 @@ export const TASKS: Task[] = [
     id: "o09-ppt-slides", area: "office",
     prompt: (c) => `In Microsoft PowerPoint, create a presentation with 3 slides titled "Welcome", "Plan" and "Questions", in that order. ${SAVE(c, "deck.pptx")}.`,
     check: (c) => {
-      const f = path.join(c.work, "deck.pptx");
-      if (!existsSync(f)) return "deck.pptx was not saved";
-      const titles = [1, 2, 3].map((n) => { try { return plain(part(f, `ppt/slides/slide${n}.xml`)).trim(); } catch { return ""; } });
-      return all(has(titles[0], "Welcome"), has(titles[1], "Plan"), has(titles[2], "Questions"));
+      return eq(slides(path.join(c.work, "deck.pptx")).map((s) => s.title).join("|"), "Welcome|Plan|Questions");
     },
   },
   {
     id: "o10-ppt-bullets", area: "office",
     prompt: (c) => `In Microsoft PowerPoint, create a presentation with one slide titled "Goals" with three bullet points: "Ship v2", "Hire two engineers", "Cut costs". ${SAVE(c, "goals.pptx")}.`,
-    check: (c) => has(plain(part(path.join(c.work, "goals.pptx"), "ppt/slides/slide1.xml").replace(/<\/a:p>/g, "\n")), "Goals", "Ship v2", "Hire two engineers", "Cut costs"),
+    check: (c) => {
+      const deck = slides(path.join(c.work, "goals.pptx"));
+      if (deck.length !== 1) return `expected one slide, found ${deck.length}`;
+      return all(eq(deck[0].title, "Goals"), eq(deck[0].bullets.join("|"), "Ship v2|Hire two engineers|Cut costs"));
+    },
   },
 
   // ---------- VS Code: a project folder of its own per task

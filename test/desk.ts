@@ -51,7 +51,7 @@ export class Suite {
     this.localFile = path.join(tmpdir(), `asctrl-${tag}-local-${process.pid}.json`);
     this.skillsFile = path.join(tmpdir(), `asctrl-${tag}-skills-${process.pid}.json`);
     process.env.ASCTRL_LOCAL_FILE = this.localFile;
-    process.env.ASCTRL_SKILLS_FILE ??= this.skillsFile;
+    process.env.ASCTRL_SKILLS_FILE ||= this.skillsFile;
     if (o.driver !== false) {
       this.agent = owned(() => spawn(exe, ["--relay", "ws://127.0.0.1:1"], { stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, ...o.env } }));
     }

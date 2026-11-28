@@ -651,12 +651,12 @@ fn open_clipboard() -> Result<(), String> {
     Err("The clipboard is in use by another program; try again".into())
 }
 
-unsafe fn clipboard_unicode() -> Result<String, String> {
+unsafe fn clipboard_string(format: u32) -> Result<String, String> {
     use windows::Win32::Foundation::HGLOBAL;
     use windows::Win32::System::DataExchange::GetClipboardData;
     use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
     unsafe {
-        let h = GetClipboardData(CF_UNICODETEXT).map_err(|e| e.to_string())?;
+        let h = GetClipboardData(format).map_err(|e| e.to_string())?;
         let p = GlobalLock(HGLOBAL(h.0)) as *const u16;
         if p.is_null() {
             return Err("Could not lock the clipboard text".into());
@@ -678,14 +678,14 @@ fn restorable_text_format(format: u32) -> bool {
     matches!(format, 1 | 7 | CF_UNICODETEXT | 16)
 }
 
-fn clipboard_has_only_text_formats() -> bool {
+fn clipboard_has_only_text_formats(extra: Option<u32>) -> bool {
     use windows::Win32::System::DataExchange::{CountClipboardFormats, EnumClipboardFormats};
     unsafe {
         let count = CountClipboardFormats();
         let mut format = 0;
         for _ in 0..count {
             format = EnumClipboardFormats(format);
-            if !restorable_text_format(format) {
+            if Some(format) != extra && !restorable_text_format(format) {
                 return false;
             }
         }
@@ -700,10 +700,10 @@ pub fn clipboard_text() -> Result<(Option<String>, u32), String> {
     let r = unsafe {
         if IsClipboardFormatAvailable(CF_UNICODETEXT).is_err() {
             if CountClipboardFormats() == 0 { Ok(None) } else { Err("The clipboard holds something other than text".to_string()) }
-        } else if !clipboard_has_only_text_formats() {
+        } else if !clipboard_has_only_text_formats(None) {
             Err("The clipboard also holds formatted or non-text data".into())
         } else {
-            clipboard_unicode().map(Some)
+            clipboard_string(CF_UNICODETEXT).map(Some)
         }.map(|text| (text, clipboard_serial()))
     };
     unsafe {
@@ -735,7 +735,7 @@ pub fn clipboard_describe() -> Result<String, String> {
                 Err(e) => Err(e.to_string()),
             }
         } else if IsClipboardFormatAvailable(CF_UNICODETEXT).is_ok() {
-            clipboard_unicode().map(|t| if t.is_empty() { "(clipboard is empty)".into() } else { t })
+            clipboard_string(CF_UNICODETEXT).map(|t| if t.is_empty() { "(clipboard is empty)".into() } else { t })
         } else if IsClipboardFormatAvailable(CF_BITMAP).is_ok() || IsClipboardFormatAvailable(CF_DIB).is_ok() {
             Ok("[clipboard holds an image]".into())
         } else {
@@ -753,45 +753,79 @@ pub fn clipboard_serial() -> u32 {
     unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() }
 }
 
-/// Put text on the clipboard, unconditionally for the explicit clipboard tool.
 pub fn set_clipboard_text(text: &str) -> Result<(), String> {
-    replace_clipboard(Some(text), None).map(|_| ())
+    write_clipboard(Some(text), || true, None)
 }
 
-/// Compare and replace while holding the clipboard open, including restoration after a paste.
-pub fn replace_clipboard(text: Option<&str>, expected: Option<u32>) -> Result<u32, String> {
-    use windows::Win32::Foundation::{GlobalFree, HANDLE};
-    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
-    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-    open_clipboard()?;
-    unsafe {
-        let result = (|| {
-            if expected.is_some_and(|n| n != clipboard_serial()) {
-                return Err("The clipboard changed before it could be replaced".to_string());
-            }
-            let Some(text) = text else {
-                EmptyClipboard().map_err(|e| e.to_string())?;
-                return Ok(clipboard_serial());
-            };
-            let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
-            let mem = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2).map_err(|e| e.to_string())?;
-            let p = GlobalLock(mem) as *mut u16;
-            if p.is_null() {
-                let _ = GlobalFree(Some(mem));
-                return Err("Out of memory".into());
-            }
+/// Windows can advance its sequence number when CloseClipboard publishes synthesized text
+/// formats. Give this paste its own marker so a later copy, even of identical text, wins.
+pub struct PasteMarker {
+    format: u32,
+    value: String,
+}
+
+pub fn begin_clipboard_paste(text: &str, previous: u32) -> Result<PasteMarker, String> {
+    use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
+    let format = unsafe { RegisterClipboardFormatW(windows::core::w!("Asctrl.TemporaryPaste")) };
+    if format == 0 { return Err("Could not register paste marker".into()); }
+    let marker = PasteMarker { format, value: format!("{:032x}", rand::random::<u128>()) };
+    write_clipboard(Some(text), || clipboard_serial() == previous, Some(&marker))?;
+    Ok(marker)
+}
+
+pub fn restore_clipboard(text: Option<&str>, marker: &PasteMarker) -> Result<(), String> {
+    write_clipboard(text, || {
+        clipboard_has_only_text_formats(Some(marker.format))
+            && unsafe { clipboard_string(marker.format) }.is_ok_and(|value| value == marker.value)
+    }, None)
+}
+
+/// Owns the allocation until SetClipboardData takes ownership.
+struct ClipboardBlock(windows::Win32::Foundation::HGLOBAL);
+
+impl ClipboardBlock {
+    fn new(text: &str) -> Result<Self, String> {
+        use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+        let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        unsafe {
+            let block = Self(GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2).map_err(|e| e.to_string())?);
+            let p = GlobalLock(block.0).cast::<u16>();
+            if p.is_null() { return Err("Out of memory".into()); }
             std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
-            let _ = GlobalUnlock(mem);
-            // Prepare the replacement before clearing the current contents.
-            if let Err(e) = EmptyClipboard().and_then(|_| SetClipboardData(CF_UNICODETEXT, Some(HANDLE(mem.0)))) {
-                let _ = GlobalFree(Some(mem));
-                return Err(e.to_string());
-            }
-            Ok(clipboard_serial())
-        })();
-        let _ = CloseClipboard();
-        result.map_err(|e| format!("Failed to write the clipboard: {e}"))
+            let _ = GlobalUnlock(block.0);
+            Ok(block)
+        }
     }
+
+    fn publish(self, format: u32) -> Result<(), String> {
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::DataExchange::SetClipboardData;
+        unsafe { SetClipboardData(format, Some(HANDLE(self.0.0))) }.map_err(|e| e.to_string())?;
+        std::mem::forget(self);
+        Ok(())
+    }
+}
+
+impl Drop for ClipboardBlock {
+    fn drop(&mut self) {
+        unsafe { let _ = windows::Win32::Foundation::GlobalFree(Some(self.0)); }
+    }
+}
+
+fn write_clipboard(text: Option<&str>, allowed: impl FnOnce() -> bool, marker: Option<&PasteMarker>) -> Result<(), String> {
+    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard};
+    let data = text.map(ClipboardBlock::new).transpose()?;
+    let tag = marker.map(|m| ClipboardBlock::new(&m.value)).transpose()?;
+    open_clipboard()?;
+    let result = (|| {
+        if !allowed() { return Err("The clipboard changed before it could be replaced".to_string()); }
+        unsafe { EmptyClipboard() }.map_err(|e| e.to_string())?;
+        if let Some(data) = data { data.publish(CF_UNICODETEXT)?; }
+        if let (Some(tag), Some(marker)) = (tag, marker) { tag.publish(marker.format)?; }
+        Ok(())
+    })();
+    let closed = unsafe { CloseClipboard() }.map_err(|e| e.to_string());
+    result.and(closed).map_err(|e| format!("Failed to write the clipboard: {e}"))
 }
 
 #[cfg(test)]
@@ -807,9 +841,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires permission to create a private Windows window station"]
+    #[ignore = "uses the clipboard fixture or an isolated window station"]
     fn paste_preserves_rich_formats_and_newer_clipboard_contents() {
-        // A window station owns its clipboard. Only the isolated child ever reads or writes it.
+        // The child uses either an isolated station or the clipboard reserved by the test wrapper.
         const WORKER: &str = "ASCTRL_PRIVATE_CLIPBOARD_TEST";
         if std::env::var_os(WORKER).is_none() {
             let result = std::process::Command::new(std::env::current_exe().unwrap())
@@ -824,21 +858,32 @@ mod tests {
         use windows::Win32::System::StationsAndDesktops::*;
         use windows::core::{HSTRING, PCWSTR, w};
         unsafe {
-            let name = HSTRING::from(format!("AsctrlClipboardTest-{}", rand::random::<u64>()));
-            let station = CreateWindowStationW(&name, 0, 0x02000000, None).unwrap();
-            SetProcessWindowStation(station).unwrap();
-            let desktop = CreateDesktopW(w!("Fixture"), PCWSTR::null(), None, DESKTOP_CONTROL_FLAGS(0), 0x02000000, None).unwrap();
-            SetThreadDesktop(desktop).unwrap();
-            assert_eq!(GetProcessWindowStation().unwrap(), station);
+            if let Ok(marker) = std::env::var("ASCTRL_TEST_CLIPBOARD") {
+                assert!(marker.starts_with("Asctrl clipboard fixture "));
+                assert_eq!(clipboard_text().unwrap().0.as_deref(), Some(marker.as_str()));
+            } else {
+                let name = HSTRING::from(format!("AsctrlClipboardTest-{}", rand::random::<u64>()));
+                let station = CreateWindowStationW(&name, CWF_CREATE_ONLY, 0x02000000, None).unwrap();
+                SetProcessWindowStation(station).unwrap();
+                let desktop = CreateDesktopW(w!("Fixture"), PCWSTR::null(), None, DESKTOP_CONTROL_FLAGS(0), 0x02000000, None).unwrap();
+                SetThreadDesktop(desktop).unwrap();
+                assert_eq!(GetProcessWindowStation().unwrap(), station);
+            }
 
-            set_clipboard_text("original").unwrap();
+            let prefix = std::env::var("ASCTRL_TEST_CLIPBOARD").unwrap_or_default();
+            let original = format!("{prefix}:original");
+            let pasted = format!("{prefix}:paste");
+            let newer = format!("{prefix}:new content");
+            set_clipboard_text(&original).unwrap();
             let (saved, before) = clipboard_text().unwrap();
-            let ours = replace_clipboard(Some("paste"), Some(before)).unwrap();
-            replace_clipboard(saved.as_deref(), Some(ours)).unwrap();
-            assert_eq!(clipboard_text().unwrap().0.as_deref(), Some("original"));
-            set_clipboard_text("new content").unwrap();
-            assert!(replace_clipboard(saved.as_deref(), Some(ours)).is_err());
-            assert_eq!(clipboard_text().unwrap().0.as_deref(), Some("new content"));
+            let ours = begin_clipboard_paste(&pasted, before).unwrap();
+            restore_clipboard(saved.as_deref(), &ours).unwrap();
+            assert_eq!(clipboard_text().unwrap().0.as_deref(), Some(original.as_str()));
+            let second = begin_clipboard_paste(&newer, clipboard_serial()).unwrap();
+            set_clipboard_text(&newer).unwrap();
+            assert!(restore_clipboard(saved.as_deref(), &second).is_err());
+            assert!(restore_clipboard(saved.as_deref(), &ours).is_err());
+            assert_eq!(clipboard_text().unwrap().0.as_deref(), Some(newer.as_str()));
             open_clipboard().unwrap();
             let html = RegisterClipboardFormatW(w!("HTML Format"));
             let data = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 32).unwrap();
@@ -847,6 +892,9 @@ mod tests {
             let rich = clipboard_serial();
             assert!(clipboard_text().is_err());
             assert_eq!(clipboard_serial(), rich);
+            if let Ok(marker) = std::env::var("ASCTRL_TEST_CLIPBOARD") {
+                set_clipboard_text(&marker).unwrap();
+            }
         }
     }
 
