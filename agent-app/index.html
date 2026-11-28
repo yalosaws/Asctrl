@@ -46,7 +46,14 @@
     <!-- Hover menu -->
     <div class="panel menu" id="menu" hidden>
       <div id="connection-status" aria-live="polite"></div>
+      <!-- Off only while no AI is connected: one operating this computer could press it itself -->
+      <div class="menu-row">
+        <span id="asking-label">Ask before risky actions</span>
+        <button class="switch" id="btn-asking" role="switch" aria-checked="true" aria-labelledby="asking-label"></button>
+      </div>
+      <p class="menu-hint" id="asking-hint" hidden>End the session to turn this off.</p>
       <div class="menu-actions">
+        <button class="btn ghost" id="btn-code">New code</button>
         <button class="btn danger" id="btn-end">End session</button>
         <button class="btn ghost" id="btn-quit">Quit</button>
       </div>

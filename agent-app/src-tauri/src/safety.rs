@@ -174,8 +174,31 @@ fn needs_yes_by(set: Option<&str>, l: Level) -> bool {
     set.split(',').any(|s| Level::parse(s.trim()) == Some(l))
 }
 
+/// The person's choice from the orb's menu, for as long as this driver runs; None: as `ASCTRL_CONFIRM` says
+static ASKING: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+/// Whether `l` needs a yes: `set` as `ASCTRL_CONFIRM` says, `chosen` as the person chose on the orb. Turned on
+/// there, it asks about what `ASCTRL_CONFIRM` names, or about both levels when that is off.
+fn needs_yes_with(set: Option<&str>, chosen: Option<bool>, l: Level) -> bool {
+    match chosen {
+        Some(false) => false,
+        Some(true) if !needs_yes_by(set, Level::External) && !needs_yes_by(set, Level::Irreversible) => needs_yes_by(None, l),
+        _ => needs_yes_by(set, l),
+    }
+}
+
 fn needs_yes(l: Level) -> bool {
-    needs_yes_by(std::env::var("ASCTRL_CONFIRM").ok().as_deref(), l)
+    needs_yes_with(std::env::var("ASCTRL_CONFIRM").ok().as_deref(), *ASKING.lock().unwrap(), l)
+}
+
+/// Whether anything asks first now, for the orb's menu
+pub fn asking() -> bool {
+    needs_yes(Level::External) || needs_yes(Level::Irreversible)
+}
+
+/// The person turned asking on or off on the orb (the caller makes sure no AI is connected to turn it off)
+pub fn set_asking(on: bool) {
+    *ASKING.lock().unwrap() = Some(on);
 }
 
 /// Before an action: ask the person when its level needs it. Whether they were asked and said yes, and the reply
@@ -320,5 +343,19 @@ mod tests {
         // Only what goes out
         assert!(needs_yes_by(Some("external"), Level::External));
         assert!(!needs_yes_by(Some("external"), Level::Irreversible));
+    }
+
+    #[test]
+    fn the_switch_on_the_orb_overrides_the_setting_while_the_driver_runs() {
+        // Not touched: as ASCTRL_CONFIRM says
+        assert!(needs_yes_with(Some("external"), None, Level::External));
+        assert!(!needs_yes_with(Some("external"), None, Level::Irreversible));
+        // Off on the orb: nothing asks
+        assert!(!needs_yes_with(None, Some(false), Level::Irreversible));
+        // On: keeps a narrower setting, and asks about both when the setting was off
+        assert!(!needs_yes_with(Some("external"), Some(true), Level::Irreversible));
+        assert!(needs_yes_with(Some("off"), Some(true), Level::Irreversible));
+        assert!(needs_yes_with(Some("off"), Some(true), Level::External));
+        assert!(!needs_yes_with(Some("off"), Some(true), Level::Reversible));
     }
 }

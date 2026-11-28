@@ -13,12 +13,13 @@ import { setSession } from "./think";
 import { probe } from "./probe";
 import { replay, type Line } from "./replay";
 
-type Status =
+type Status = { asking?: boolean } & (
   | { state: "local" }
   | { state: "connecting" }
   | { state: "offline"; message?: string }
   | { state: "ready"; code: string }
-  | { state: "connected"; techName: string; code: string };
+  | { state: "connected"; techName: string; code: string }
+);
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -162,6 +163,25 @@ $("btn-end").addEventListener("click", () => {
   if (isTauri) invoke("disconnect");
   else render({ state: "ready", code: lastCode });
 });
+$("btn-code").addEventListener("click", () => {
+  if (isTauri) invoke("new_code").catch(() => {});
+});
+
+// Asking before risky actions: on or off for as long as the driver runs; off only with no AI connected
+const askingBtn = $<HTMLButtonElement>("btn-asking");
+let asking = true;
+function renderAsking(on: boolean) {
+  asking = on;
+  askingBtn.setAttribute("aria-checked", String(on));
+  const locked = on && state === "connected";
+  askingBtn.disabled = locked;
+  $("asking-hint").hidden = !locked;
+}
+askingBtn.addEventListener("click", () => {
+  if (askingBtn.disabled) return;
+  if (isTauri) invoke("set_asking", { on: !asking }).catch(() => {});
+  else renderAsking(!asking);
+});
 
 // ---------------- Question: an action that can't be undone or sends something out ----------------
 
@@ -215,6 +235,7 @@ function render(s: Status) {
   state = s.state;
   if (leftController && state !== "ready") void collapse();
   document.body.dataset.state = s.state;
+  renderAsking(s.asking ?? asking);
   setSession(s.state);
   if (s.state !== "connected") workAbandoned();
 

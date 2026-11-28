@@ -113,15 +113,19 @@ pub fn note_exit(reason: &str) {
 /// What the UI should show right now: who is connected, else how the relay is doing
 fn current_status(st: &AgentState) -> Value {
     let code = st.code.lock().unwrap().clone();
-    if let Some(c) = &*st.controller.lock().unwrap() {
-        return json!({ "state": "connected", "techName": c.name, "code": code });
-    }
-    match &*st.relay.lock().unwrap() {
-        RelayState::LocalOnly => json!({ "state": "local" }),
-        RelayState::Ready => json!({ "state": "ready", "code": code }),
-        RelayState::Connecting => json!({ "state": "connecting" }),
-        RelayState::Offline(m) => json!({ "state": "offline", "message": m }),
-    }
+    let mut status = if let Some(c) = &*st.controller.lock().unwrap() {
+        json!({ "state": "connected", "techName": c.name, "code": code })
+    } else {
+        match &*st.relay.lock().unwrap() {
+            RelayState::LocalOnly => json!({ "state": "local" }),
+            RelayState::Ready => json!({ "state": "ready", "code": code }),
+            RelayState::Connecting => json!({ "state": "connecting" }),
+            RelayState::Offline(m) => json!({ "state": "offline", "message": m }),
+        }
+    };
+    // Whether risky actions wait for a yes, for the switch in the orb's menu
+    status["asking"] = json!(safety::asking());
+    status
 }
 
 /// Work out the status again and tell the UI
@@ -230,6 +234,36 @@ fn respond(st: State<AgentState>, allow: bool) {
     }
 }
 
+/// The person turned asking before risky actions on or off in the orb's menu. Off only while no AI is
+/// connected: an AI operating this computer could otherwise press the switch itself.
+#[tauri::command]
+fn set_asking(app: AppHandle, st: State<AgentState>, on: bool) -> Result<(), String> {
+    if !on && st.controller.lock().unwrap().is_some() {
+        return Err("End the session first: asking can't be turned off while an AI is connected".into());
+    }
+    safety::set_asking(on);
+    note_exit(if on { "asking turned on in the menu" } else { "asking turned off in the menu" });
+    publish(&app);
+    Ok(())
+}
+
+/// The person asked for a new pairing code in the orb's menu: the old one stops working
+#[tauri::command]
+fn new_code(st: State<AgentState>) -> Result<(), String> {
+    if st.controller.lock().unwrap().is_some() {
+        return Err("A session is on: end it first".into());
+    }
+    if !matches!(*st.relay.lock().unwrap(), RelayState::Ready) {
+        return Err("There is no code while the relay is not connected".into());
+    }
+    *st.code.lock().unwrap() = random_code();
+    st.fixed_code.store(false, std::sync::atomic::Ordering::SeqCst);
+    note_exit("code renewed in the menu");
+    // The relay link starts over and registers the new code
+    st.kick_relay.notify_one();
+    Ok(())
+}
+
 #[tauri::command]
 fn is_admin() -> bool {
     is_elevated()
@@ -277,6 +311,8 @@ pub fn run() {
             get_status,
             get_question,
             respond,
+            set_asking,
+            new_code,
             is_admin,
             disconnect,
             quit,
