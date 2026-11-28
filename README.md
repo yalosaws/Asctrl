@@ -61,7 +61,7 @@ A local driver reads Windows UI Automation controls, browser content and screens
 
 ## Quick start
 
-1. Download `asctrl-0.2.0-windows-x64.zip` from the [Releases](https://github.com/yalosaws/Asctrl/releases) page and extract it to a folder you keep, such as `C:\Tools\Asctrl`.
+1. Download `asctrl-0.3.0-windows-x64.zip` from the [Releases](https://github.com/yalosaws/Asctrl/releases) page and extract it to a folder you keep, such as `C:\Tools\Asctrl`.
 2. Register the stdio server with your agent. Adjust both absolute paths to the extraction folder; then the agent can be started from any directory.
 
    ```json
@@ -83,11 +83,11 @@ A local driver reads Windows UI Automation controls, browser content and screens
 
 | File | Contents |
 | --- | --- |
-| `asctrl-0.2.0-windows-x64.zip` | Portable package: driver, Node runtime, controller and its dependencies, browser extension, notices. Start here. |
-| `Asctrl_0.2.0_x64-setup.exe` | Driver-only installer. Unsigned, so Windows may show a publisher warning. |
-| `asctrl-0.2.0-server.tar.gz` | Controller, relay and HTTP connector for your own server, as TypeScript (`src/`) and built JavaScript (`dist/`). |
-| `asctrl-0.2.0-source.zip` | Everything needed to rebuild the release. |
-| `asctrl-0.2.0-driver-notices.zip` | Third-party notices for the driver. Distribute it alongside the standalone installer. |
+| `asctrl-0.3.0-windows-x64.zip` | Portable package: driver, Node runtime, controller and its dependencies, browser extension, notices. Start here. |
+| `Asctrl_0.3.0_x64-setup.exe` | Driver-only installer. Unsigned, so Windows may show a publisher warning. |
+| `asctrl-0.3.0-server.tar.gz` | Controller, relay and HTTP connector for your own server, as TypeScript (`src/`) and built JavaScript (`dist/`). |
+| `asctrl-0.3.0-source.zip` | Everything needed to rebuild the release. |
+| `asctrl-0.3.0-driver-notices.zip` | Third-party notices for the driver. Distribute it alongside the standalone installer. |
 | `SHA256SUMS` | Checksums of the files above. |
 
 With the installer, start the installed app on the PC you want to control. A controller connects to a running driver, or set `ASCTRL_DRIVER_EXE` to the driver's full path so the controller starts it. One controller holds the session at a time. The loopback connection uses a random token stored in the current user's `%LOCALAPPDATA%\Asctrl\local.json`.
@@ -178,7 +178,7 @@ By default a plan moves on as soon as the screen reacts. Add an explicit postcon
 
 ## Remote access (self-hosted)
 
-Remote control is off until you configure a relay on both ends. Use a server and DNS name you control. Extract `asctrl-0.2.0-server.tar.gz`, run `npm ci --omit=dev` with Node.js 20.12 or newer, and start the services from that folder. The commands below run the built JavaScript in `dist/`; on Node.js 22.18 or newer the same files under `src/` with a `.ts` extension work too. Without the archive, the same programs come from npm as `@yalosaws/asctrl`: `npx -p @yalosaws/asctrl asctrl-relay` runs the relay, `asctrl-http` the HTTP connector (`asctrl-http keys add my-agent` for keys) and `asctrl-mcp` the MCP stdio controller. The examples use POSIX shell syntax and separate terminals or service units for the long-running processes.
+Remote control is off until you configure a relay on both ends. Use a server and DNS name you control. Extract `asctrl-0.3.0-server.tar.gz`, run `npm ci --omit=dev` with Node.js 20.12 or newer, and start the services from that folder. The commands below run the built JavaScript in `dist/`; on Node.js 22.18 or newer the same files under `src/` with a `.ts` extension work too. Without the archive, the same programs come from npm as `@yalosaws/asctrl`: `npx -p @yalosaws/asctrl asctrl-relay` runs the relay, `asctrl-http` the HTTP connector (`asctrl-http keys add my-agent` for keys) and `asctrl-mcp` the MCP stdio controller. The examples use POSIX shell syntax and separate terminals or service units for the long-running processes.
 
 1. **Start the relay.** Choose a random shared secret and supply it through your service environment; the relay refuses to start without `RELAY_TOKEN` (set `RELAY_ALLOW_NO_TOKEN=1` only on a closed test network). `PORT` defaults to `8787` and `RELAY_HOST` to `127.0.0.1`.
 
@@ -252,14 +252,14 @@ Point the agent at the Streamable HTTP MCP URL `https://access.example.com/mcp`.
 
 ## Build from source
 
-Use Windows x64 with Node.js 24.5 or newer, Rust, the Visual Studio C++ build tools and WebView2. From the repository root (or an extracted `asctrl-0.2.0-source.zip`) in PowerShell:
+Use Windows x64 with Node.js 24.5 or newer, Rust, the Visual Studio C++ build tools and WebView2. From the repository root (or an extracted `asctrl-0.3.0-source.zip`) in PowerShell:
 
 ```powershell
 npm ci
 .\scripts\package.ps1
 ```
 
-The script builds the UI and the Tauri driver and writes the portable ZIP, the installer, the driver notices, the server archive, the source ZIP and `SHA256SUMS` to `dist/release/0.2.0/`. From a checkout you can also run the controller directly: `node src/console/mcp-server.ts` for MCP stdio or `node src/console/jsonl.ts` for JSON lines. `npm run build` writes the same code as JavaScript to `dist/` for Node.js 20.12 or newer.
+The script builds the UI and the Tauri driver and writes the portable ZIP, the installer, the driver notices, the server archive, the source ZIP and `SHA256SUMS` to `dist/release/0.3.0/`. From a checkout you can also run the controller directly: `node src/console/mcp-server.ts` for MCP stdio or `node src/console/jsonl.ts` for JSON lines. `npm run build` writes the same code as JavaScript to `dist/` for Node.js 20.12 or newer.
 
 ### Tests
 

@@ -61,7 +61,7 @@
 
 ## 快速开始
 
-1. 从 [Releases](https://github.com/yalosaws/Asctrl/releases) 页面下载 `asctrl-0.2.0-windows-x64.zip`，解压到长期保留的目录，例如 `C:\Tools\Asctrl`。
+1. 从 [Releases](https://github.com/yalosaws/Asctrl/releases) 页面下载 `asctrl-0.3.0-windows-x64.zip`，解压到长期保留的目录，例如 `C:\Tools\Asctrl`。
 2. 在 agent 中注册 stdio 服务器。把两个绝对路径改为实际解压位置，之后从任何目录启动 agent 都能使用。
 
    ```json
@@ -85,11 +85,11 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `asctrl-0.2.0-windows-x64.zip` | 便携包：驱动、Node 运行时、控制端及其依赖、浏览器扩展、第三方声明。推荐从这里开始。 |
-| `Asctrl_0.2.0_x64-setup.exe` | 只安装驱动的安装程序。未签名，Windows 可能显示发布者警告。 |
-| `asctrl-0.2.0-server.tar.gz` | 部署到自己服务器的控制端、中继和 HTTP 连接器，包含 TypeScript 源码（`src/`）和编译好的 JavaScript（`dist/`）。 |
-| `asctrl-0.2.0-source.zip` | 重新构建整个发布所需的全部源码。 |
-| `asctrl-0.2.0-driver-notices.zip` | 驱动的第三方依赖声明。单独分发安装程序时请一并提供。 |
+| `asctrl-0.3.0-windows-x64.zip` | 便携包：驱动、Node 运行时、控制端及其依赖、浏览器扩展、第三方声明。推荐从这里开始。 |
+| `Asctrl_0.3.0_x64-setup.exe` | 只安装驱动的安装程序。未签名，Windows 可能显示发布者警告。 |
+| `asctrl-0.3.0-server.tar.gz` | 部署到自己服务器的控制端、中继和 HTTP 连接器，包含 TypeScript 源码（`src/`）和编译好的 JavaScript（`dist/`）。 |
+| `asctrl-0.3.0-source.zip` | 重新构建整个发布所需的全部源码。 |
+| `asctrl-0.3.0-driver-notices.zip` | 驱动的第三方依赖声明。单独分发安装程序时请一并提供。 |
 | `SHA256SUMS` | 以上文件的校验和。 |
 
 使用安装程序时，在要被控制的电脑上启动已安装的程序。控制端可以连接正在运行的驱动；也可以把 `ASCTRL_DRIVER_EXE` 设为驱动的完整路径，由控制端自动启动。同一时间只有一个控制端持有会话。本机回环连接使用随机令牌，保存在当前用户的 `%LOCALAPPDATA%\Asctrl\local.json`。
@@ -180,7 +180,7 @@ with subprocess.Popen(
 
 ## 远程控制（自托管）
 
-在两端都配置中继之前，远程控制是关闭的。请使用你自己掌控的服务器和域名。解压 `asctrl-0.2.0-server.tar.gz`，用 Node.js 20.12 或更高版本运行 `npm ci --omit=dev`，然后在该目录启动服务。下面的命令运行 `dist/` 里编译好的 JavaScript；在 Node.js 22.18 或更高版本上，也可以直接运行 `src/` 下对应的 `.ts` 文件。不用压缩包的话，同样的程序也可以从 npm 获取，包名是 `@yalosaws/asctrl`：`npx -p @yalosaws/asctrl asctrl-relay` 运行中继，`asctrl-http` 运行 HTTP 连接器（密钥用 `asctrl-http keys add my-agent` 添加），`asctrl-mcp` 运行 MCP stdio 控制端。以下示例使用 POSIX shell 语法，长期运行的进程请分别放在独立的终端或服务单元中。
+在两端都配置中继之前，远程控制是关闭的。请使用你自己掌控的服务器和域名。解压 `asctrl-0.3.0-server.tar.gz`，用 Node.js 20.12 或更高版本运行 `npm ci --omit=dev`，然后在该目录启动服务。下面的命令运行 `dist/` 里编译好的 JavaScript；在 Node.js 22.18 或更高版本上，也可以直接运行 `src/` 下对应的 `.ts` 文件。不用压缩包的话，同样的程序也可以从 npm 获取，包名是 `@yalosaws/asctrl`：`npx -p @yalosaws/asctrl asctrl-relay` 运行中继，`asctrl-http` 运行 HTTP 连接器（密钥用 `asctrl-http keys add my-agent` 添加），`asctrl-mcp` 运行 MCP stdio 控制端。以下示例使用 POSIX shell 语法，长期运行的进程请分别放在独立的终端或服务单元中。
 
 1. **启动中继。** 生成一个随机共享密钥，通过服务环境变量提供；没有 `RELAY_TOKEN` 时中继拒绝启动（只有在封闭的测试网络里才设置 `RELAY_ALLOW_NO_TOKEN=1`）。`PORT` 默认为 `8787`，`RELAY_HOST` 默认为 `127.0.0.1`。
 
@@ -254,14 +254,14 @@ PUBLIC_URL=https://access.example.com RELAY_URL=ws://127.0.0.1:8787 node dist/co
 
 ## 从源码构建
 
-需要 Windows x64、Node.js 24.5 或更高版本、Rust、Visual Studio C++ 构建工具和 WebView2。在仓库根目录（或解压后的 `asctrl-0.2.0-source.zip`）用 PowerShell 运行：
+需要 Windows x64、Node.js 24.5 或更高版本、Rust、Visual Studio C++ 构建工具和 WebView2。在仓库根目录（或解压后的 `asctrl-0.3.0-source.zip`）用 PowerShell 运行：
 
 ```powershell
 npm ci
 .\scripts\package.ps1
 ```
 
-脚本会构建界面和 Tauri 驱动，并把便携 ZIP、安装程序、驱动第三方声明、服务端压缩包、源码 ZIP 和 `SHA256SUMS` 写入 `dist/release/0.2.0/`。在源码目录中也可以直接运行控制端：MCP stdio 用 `node src/console/mcp-server.ts`，JSON Lines 用 `node src/console/jsonl.ts`。`npm run build` 会把同样的代码编译成 JavaScript 写入 `dist/`，可在 Node.js 20.12 或更高版本上运行。
+脚本会构建界面和 Tauri 驱动，并把便携 ZIP、安装程序、驱动第三方声明、服务端压缩包、源码 ZIP 和 `SHA256SUMS` 写入 `dist/release/0.3.0/`。在源码目录中也可以直接运行控制端：MCP stdio 用 `node src/console/mcp-server.ts`，JSON Lines 用 `node src/console/jsonl.ts`。`npm run build` 会把同样的代码编译成 JavaScript 写入 `dist/`，可在 Node.js 20.12 或更高版本上运行。
 
 ### 测试
 

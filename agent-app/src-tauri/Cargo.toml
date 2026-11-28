@@ -1,6 +1,6 @@
 [package]
 name = "asctrl-agent"
-version = "0.2.0"
+version = "0.3.0"
 description = "Asctrl driver: gives an AI eyes and hands on this computer"
 authors = ["Asctrl"]
 license = "MIT"
