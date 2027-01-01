@@ -26,10 +26,10 @@ base64 = "0.23"
 rand = "0.10"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 jpeg-encoder = "0.7.1"
-rquickjs = "0.14"
+rquickjs = "0.15"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Foundation",
   "Foundation_Collections",
   "Graphics_Capture",
@@ -73,7 +73,7 @@ windows = { version = "0.62", features = [
 ] }
 
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.62", features = ["Win32_System_StationsAndDesktops"] }
+windows = { version = "0.101", features = ["Win32_System_StationsAndDesktops"] }
 
 [profile.release]
 codegen-units = 1
